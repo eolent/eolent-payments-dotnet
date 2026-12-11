@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- The layer rules come from the Eolent.Architecture package, exactly as in an application built on Eolent (its README): a project named Eolent.Payments.<Layer> gets the banned namespaces of its layer,
+       and the banned-API analyzer reports them (RS0030, an error here). ExcludeAssets keeps the library out of the packages: only the analyzer and the MSBuild files are used. -->
+  <ItemGroup Condition="$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)src$([System.IO.Path]::DirectorySeparatorChar)'))">
+    <PackageReference Include="Eolent.Architecture" PrivateAssets="all" ExcludeAssets="compile;runtime" />
+  </ItemGroup>
+
+</Project>

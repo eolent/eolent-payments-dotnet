@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Payments.Contracts</RootNamespace>
+    <Description>What other modules may use of the Payments module: its event.</Description>
+  </PropertyGroup>
+
+
+</Project>

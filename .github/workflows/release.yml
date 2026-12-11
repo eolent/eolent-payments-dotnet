@@ -1,0 +1,125 @@
+name: Release
+
+# Packs every package, checks it, writes the software bill of materials and attests where the build came from, on every version tag and on request.
+# Nothing is published unless the repository variable PUBLISH_ENABLED is "true" AND a person approves the "release" environment. See docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also publish to nuget.org (only from a tag; still needs PUBLISH_ENABLED and the approval of the release environment)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: pack and check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: The version of the build
+        id: version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)
+          if [[ -z "$version" ]]; then
+            echo "No <Version> element found in Directory.Build.props."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A tag names the version the packages carry: they must agree, so a tag cannot publish another version than the one in the repository.
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $version in Directory.Build.props."
+            exit 1
+          fi
+      # The trademark gate: until the maintainer records the clearance (the repository variable TRADEMARK_CLEARED is "true"), only X.Y.Z-alpha.N (or X.Y.Z-alpha.N.M, a fix between two kernel releases) is packed. This stops a stable version at the first step, not at the publication.
+      - name: The trademark gate
+        env:
+          TRADEMARK_CLEARED: ${{ vars.TRADEMARK_CLEARED }}
+          # Through the environment, not spliced into the script: the version is read from the tagged commit.
+          VERSION: ${{ steps.version.outputs.version }}
+        run: build/check-release-version.sh "$VERSION"
+      - run: dotnet tool restore
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - name: Tests (the data tests run in the CI workflow, which must be green on this commit)
+        run: dotnet test --no-build -c Release --filter "Category!=Database"
+      - run: dotnet pack --no-build -c Release -o artifacts
+      - name: Check the packages (metadata, readme, icon, licence, symbols, version)
+        run: python3 build/check-packages.py artifacts "${{ steps.version.outputs.version }}"
+      - name: Software bill of materials (CycloneDX)
+        run: dotnet dotnet-CycloneDX Eolent.Payments.sln -o sbom -fn eolent-payments-dotnet.bom.json -t -dpr
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+            sbom/eolent-payments-dotnet.bom.json
+          if-no-files-found: error
+
+  # The attestation has its own job so that the build, the restore and the tests run without the permission to write attestations.
+  attest:
+    name: attest the origin of the packages
+    needs: pack
+    # Attestations need a public repository or a plan that has them; until then the job is skipped, not failed.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - name: Attest the origin of the packages (GitHub artifact attestation, signed without a key of ours)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifacts/*.nupkg
+
+  publish:
+    name: publish to nuget.org
+    needs: [pack, attest]
+    # Only a version tag publishes, never a branch: the variable (set once the one-time setup of docs/releasing.md is done; it does not lift the trademark gate of the pack job, which lets only an alpha through until TRADEMARK_CLEARED is set) must be on, a pushed tag publishes, and a manual run publishes only from a tag and with the input.
+    # A skipped attest job (private repository) does not stop the publication; a failed one does.
+    if: ${{ !cancelled() && !failure() && vars.PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      # The tag must point at a commit whose CI run succeeded: the release does not re-run the database tests.
+      - name: CI is green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status completed --json conclusion --jq '[.[].conclusion] | if length == 0 then "none" elif all(. == "success") then "success" else "failed" end')
+          if [[ "$conclusion" != "success" ]]; then
+            echo "The CI workflow has not succeeded on $GITHUB_SHA ($conclusion). Fix it, then tag a green commit."
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # Trusted publishing: nuget.org trusts this repository and workflow and hands out an API key that lives for minutes. There is no long-lived key in the repository.
+      - name: Get a short-lived API key from nuget.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push the packages and their symbols
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

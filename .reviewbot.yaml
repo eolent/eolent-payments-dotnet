@@ -1,0 +1,17 @@
+# ReviewBot configuration. This file is the one place that says how this repository is held to the hub's standards.
+#
+# ReviewBot reads it from this repository's default branch, never from a pull request's own branch, so a change to it
+# applies from the next pull request after it merges.
+#
+# standardsRepos: the repositories whose rules ReviewBot holds pull requests here to. The standards live in the hub,
+# eolent/eolent, in standards/rules.yaml, generated from its ADRs. The hub must also be on the allowlist of the project
+# this repository belongs to in ReviewBot, or the request is ignored.
+#
+# ref is a tag of the hub, so adopting newer rules is a deliberate change here: set it to the next tag (standards-v3,
+# ...) in a pull request. ReviewBot resolves the tag to a commit on every review and names that commit in its summary.
+# Tags can be moved, so the hub should protect its standards-* tags; pin a full commit SHA here instead if a moved tag
+# must not be able to change the rules.
+standardsRepos:
+  - repo: https://github.com/eolent/eolent
+    path: standards/rules.yaml
+    ref: standards-v3

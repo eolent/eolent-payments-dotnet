@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Payments</RootNamespace>
+    <Description>The Eolent Payments module: install this package and add PaymentsModule.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eolent.Payments.Api\Eolent.Payments.Api.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Application\Eolent.Payments.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Contracts\Eolent.Payments.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Domain\Eolent.Payments.Domain.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Infrastructure\Eolent.Payments.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

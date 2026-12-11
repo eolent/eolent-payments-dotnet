@@ -1,0 +1,52 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Warnings are errors: the layer rules of Eolent.Architecture report a banned namespace as a warning (RS0030), and this is what turns it into a failed build. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- One version for every Eolent.Payments* package of this repository (hub ADR 0004 as amended by ADR 0013: lockstep per repository). The module manifest (module.json) carries the same version. -->
+  <PropertyGroup>
+    <Version>0.2.0-alpha.7</Version>
+    <Authors>Eolentis Labs</Authors>
+    <Company>Eolentis Labs</Company>
+    <Copyright>Copyright (c) Eolentis Labs</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/eolent/eolent-payments-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageProjectUrl>https://eolentislabs.com/eolent/</PackageProjectUrl>
+    <PackageTags>eolent;modular;multi-tenant;saas;payments;vat;registry;companies</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <EolentPackageReadme Condition="'$(EolentPackageReadme)' == ''">$(MSBuildThisFileDirectory)README.md</EolentPackageReadme>
+    <PackageIcon>package-icon.png</PackageIcon>
+    <!-- Symbols travel as .snupkg and the sources that are not tracked by git are embedded, so a debugger steps into the package with Source Link (built into the SDK). -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <!-- The readme and the icon of every package. The icon is the mark of the brand sheet in the hub, the same bytes as the kernel's (build/package-icon.sha256). -->
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(EolentPackageReadme)" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)build/package-icon.png" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <!-- Source projects are packages by default; test projects set IsPackable to false. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)tests$([System.IO.Path]::DirectorySeparatorChar)'))">
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

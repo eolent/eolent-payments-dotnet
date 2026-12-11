@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Payments.Application</RootNamespace>
+    <Description>Use cases of the Payments module.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel" />
+    <ProjectReference Include="..\Eolent.Payments.Contracts\Eolent.Payments.Contracts.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Domain\Eolent.Payments.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

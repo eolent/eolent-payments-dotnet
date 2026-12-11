@@ -1,0 +1,46 @@
+<Project>
+
+  <!-- Central package management: every version is set here and nowhere else.
+       A new dependency needs its licence checked against docs/adr/0005 in eolent/eolent
+       (allowed-licenses.json is the machine-readable list) and a row in that ADR's table. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <!-- The kernel release this add-on is built and tested against. The packages accept it and every later version up to the next minor (NuGet's lower bound; the module catalog
+         of the hub states the supported range, >=0.2.0-alpha.7 <0.3.0). The nightly workflow overrides it with a build of the kernel's main branch. -->
+    <EolentKernelVersion Condition="'$(EolentKernelVersion)' == ''">0.2.0-alpha.7</EolentKernelVersion>
+    <!-- The releases of the Invoicing add-on whose Contracts this module reads and of the Parties add-on it needs (the tests host both modules). -->
+    <EolentInvoicingVersion>0.2.0-alpha.7</EolentInvoicingVersion>
+    <EolentPartiesVersion>0.2.0-alpha.7</EolentPartiesVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="Eolent.Architecture" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.AspNetCore" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Data" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Http" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Validation" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Testing" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Testing.Data.PostgreSql" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Testing.Data.SqlServer" Version="$(EolentKernelVersion)" />
+  </ItemGroup>
+
+  <!-- A patched version of a transitive package of the kernel's authentication: 10.0.2, which it asks for, has the advisory GHSA-jhxf-6qff-p2jg. Remove when the kernel release asks for a patched one. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="Eolent.Invoicing" Version="$(EolentInvoicingVersion)" />
+    <PackageVersion Include="Eolent.Invoicing.Contracts" Version="$(EolentInvoicingVersion)" />
+    <PackageVersion Include="Eolent.Parties" Version="$(EolentPartiesVersion)" />
+    <PackageVersion Include="Eolent.Parties.Contracts" Version="$(EolentPartiesVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+
+</Project>

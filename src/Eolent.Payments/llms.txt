@@ -2,4 +2,4 @@
 
 > The Payments add-on module of Eolent for .NET: payments received against invoices.
 
-Not built yet: the module is empty. Specification: https://github.com/eolent/eolent/blob/main/docs/prd/payments.md
+Built so far: recording a payment (`POST /api/v1/payments`, `GET /api/v1/payments`, `GET /api/v1/payments/{paymentId}`) with the channel defaults as tenant settings. Refunds, reversals, balances and events follow. Specification: https://github.com/eolent/eolent/blob/main/docs/prd/payments.md

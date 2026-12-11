@@ -27,6 +27,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\PaymentsContract\*.cs" LinkBase="PaymentsContract" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="$(PkgEolent_Architecture)/build/layer-rules/**/BannedSymbols.txt" Link="layer-rules/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 

@@ -137,8 +137,8 @@ public sealed class PaymentsHost : IAsyncDisposable
     /// <summary>Sets a channel default of the tenant, as the tenant administrator does through the settings.</summary>
     public async Task SetDefaultChannelAsync(string method, string value)
     {
-        var store = _app.Services.GetRequiredService<ISettingStore>();
-        await store.SetAsync("Payments.DefaultChannel." + method, SettingLevel.Tenant, ConformanceFixture.TenantA, null, JsonSerializer.SerializeToElement(value), CancellationToken.None);
+        await using var scope = _app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ISettings>().SetAsync("Payments.DefaultChannel." + method, SettingLevel.Tenant, value, new SettingContext(ConformanceFixture.TenantA), CancellationToken.None);
     }
 
     public static StringContent Json(object body, string contentType = "application/json") => new(JsonSerializer.Serialize(body), Encoding.UTF8, contentType);

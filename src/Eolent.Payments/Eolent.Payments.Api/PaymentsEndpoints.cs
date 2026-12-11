@@ -100,6 +100,12 @@ public static class PaymentsEndpoints
 
     private static async Task<IResult> RecordAsync(HttpContext context, PaymentService service)
     {
+        // The platform accepts the key and replays a repeat; it does not require one. Recording requires it (PRD R4), and the check comes before the body is looked at.
+        if (string.IsNullOrWhiteSpace(context.Request.Headers["Idempotency-Key"]))
+        {
+            throw new EolentValidationException([new ValidationItem("Eolent.Validation.Required", null, "Idempotency-Key")]);
+        }
+
         var request = await context.Request.ReadFromJsonAsync<RecordPayment>(context.RequestAborted).ConfigureAwait(false)
             ?? throw new EolentValidationException([new ValidationItem("Eolent.Validation.Malformed")]);
         var payment = await service.RecordAsync(request, context.RequestAborted).ConfigureAwait(false);

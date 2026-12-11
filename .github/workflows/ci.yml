@@ -91,3 +91,26 @@ jobs:
           -override license-overrides.json
           -ignore license-ignored-packages.json
           -o Table
+
+  # Every requirement of the module's PRD has a test that names it (hub docs/prd/README.md).
+  # The hub commit is pinned, so a change of the PRD reaches this check as a deliberate update of HUB_REF.
+  # The module is built in slices: the requirements below have no test yet and are allowed to miss until the pull request that builds them removes them from the list.
+  #   P2, P3 (reversals and refunds), P4, P5, P6 (the balance), P7 (the handler of invoicing.invoice.confirmed), P8, B1 (the events), B2 (the state sent to Invoicing),
+  #   B3 (reading balances), X1 (concurrent refunds and reversals), K1 (the Contracts), K2 (the content of the events), and H3 (the screens, tested in the frontend package, never here).
+  requirements:
+    name: requirements have tests
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: fb6f1835462930c58ad5b948d2cc75faba027110
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Payments (every requirement of the PRD has a test, except those of later slices)
+        run: node hub/scripts/requirements-check.mjs hub/docs/prd/payments.md tests/Eolent.Payments.Tests tests/Shared/PaymentsContract --module payments --fail-on-missing --allow-missing P2,P3,P4,P5,P6,P7,P8,H3,B1,B2,B3,X1,K1,K2

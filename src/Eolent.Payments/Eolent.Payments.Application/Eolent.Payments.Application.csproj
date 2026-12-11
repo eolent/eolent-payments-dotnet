@@ -6,7 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Eolent.Kernel.Validation" />
     <PackageReference Include="Eolent.Kernel" />
+    <!-- The other module is used through its Contracts only (hub ADR 0009); module.json lists it under dependencies. -->
+    <PackageReference Include="Eolent.Invoicing.Contracts" />
     <ProjectReference Include="..\Eolent.Payments.Contracts\Eolent.Payments.Contracts.csproj" />
     <ProjectReference Include="..\Eolent.Payments.Domain\Eolent.Payments.Domain.csproj" />
   </ItemGroup>

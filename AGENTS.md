@@ -15,13 +15,22 @@ Eolent.Payments.sln
 Directory.Build.props       shared settings, package metadata, the one version of this repository's packages
 Directory.Packages.props    every dependency version; EolentKernelVersion, EolentInvoicingVersion and EolentPartiesVersion
 src/Eolent.Payments/     the module: five layer projects and the package Eolent.Payments
-tests/Eolent.Payments.Tests
+tests/Eolent.Payments.Tests  the module's tests, the architecture rules (ArchitectureTests) and the data contract on real databases (DatabaseTests)
+tests/Shared/PaymentsContract  the data contract: what the database enforces for the module
+openapi/payments.v1.json    the OpenAPI description of a host with Payments, Invoicing and Parties (golden file, OpenApiTests)
 build/                      the package checks and the release gate, as in the kernel
 ```
 
 ## Versions
 
 One version for all of Eolent (hub ADR 0013, amended): the module is released with every kernel release, with the kernel's version, and its implementations release together. `<Version>` in `Directory.Build.props` equals the `version` of `module.json`.
+
+## Tests
+
+- `dotnet test --filter "Category!=Database"`: the use case with the stores and lookups in memory (`PaymentServiceTests`), the HTTP surface on a test host with Invoicing and Parties behind it (`HttpTests`), the generated manifest operations and `ArchitectureTests`.
+- `dotnet test --filter "Database=postgresql"` and `"Database=sqlserver"`: `DatabaseTests` runs `PaymentsDataContract` on a real database through the kernel's test packages. Docker must run. Every class that needs a database carries `[Trait("Category", "Database")]` and `[Trait("Database", "<name>")]`.
+- Every test of a PRD requirement says so with `[Trait("requirement", "R1")]`. The CI job `requirements have tests` runs the hub's `scripts/requirements-check.mjs` with `--fail-on-missing --allow-missing <ids>`: the allow list names the requirements of slices not built yet, and the pull request that builds one removes it from the list.
+- After changing an endpoint run the tests with `EOLENT_UPDATE_MANIFESTS=1` (they rewrite the `operations` of `module.json`), build, and run them again; then with `EOLENT_UPDATE_OPENAPI=1`, which rewrites `openapi/payments.v1.json`. Commit both. The file is generated, never edited by hand, and it holds the whole Invoicing and Parties surface because it is what a host with the three modules serves. Raising a version property of `Directory.Packages.props` is followed by an update run.
 
 ## Rules
 

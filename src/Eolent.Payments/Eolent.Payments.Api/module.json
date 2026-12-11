@@ -1,13 +1,119 @@
 {
   "manifestVersion": "0.2",
   "name": "payments",
-  "version": "0.2.0-alpha.7",
+  "version": "0.2.0-alpha.8",
   "displayName": "Payments",
   "description": "Records the payments received against invoices of Invoicing, their refunds and reversals, keeps the balance of each invoice and publishes an event for every change (PRD docs/prd/payments.md in the hub).",
+  "permissions": [
+    {
+      "name": "Payments.Payments",
+      "displayName": "Payments"
+    },
+    {
+      "name": "Payments.Payments.Read",
+      "displayName": "Read payments",
+      "parent": "Payments.Payments"
+    },
+    {
+      "name": "Payments.Payments.Record",
+      "displayName": "Record a payment",
+      "parent": "Payments.Payments"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Payment",
+      "description": "One recorded movement of money for a seller: immutable once recorded.",
+      "tenancy": "tenantScoped",
+      "auditing": true
+    }
+  ],
+  "settings": [
+    {
+      "name": "Payments.DefaultChannel.BankTransfer",
+      "displayName": "Default channel: bank transfer",
+      "description": "The channel a payment by bank transfer gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "remote",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.QrPayment",
+      "displayName": "Default channel: QR payment",
+      "description": "The channel a payment by QR payment gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Cash",
+      "displayName": "Default channel: cash",
+      "description": "The channel a payment by cash gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "inPerson",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Card",
+      "displayName": "Default channel: card",
+      "description": "The channel a payment by card gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.CashOnDelivery",
+      "displayName": "Default channel: cash on delivery",
+      "description": "The channel a payment by cash on delivery gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Voucher",
+      "displayName": "Default channel: voucher",
+      "description": "The channel a payment by voucher gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Cheque",
+      "displayName": "Default channel: cheque",
+      "description": "The channel a payment by cheque gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.VirtualAsset",
+      "displayName": "Default channel: virtual asset",
+      "description": "The channel a payment by virtual asset gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Offset",
+      "displayName": "Default channel: offset",
+      "description": "The channel a payment by offset gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    },
+    {
+      "name": "Payments.DefaultChannel.Other",
+      "displayName": "Default channel: other",
+      "description": "The channel a payment by other gets when the request names none: inPerson, remote, postalCollection, or none, which makes the request name it. Any other value is read as none.",
+      "valueType": "string",
+      "default": "none",
+      "scope": "tenant"
+    }
+  ],
   "dependencies": [
     {
       "name": "invoicing",
-      "versionRange": ">=0.2.0-alpha.7 <0.3.0"
+      "versionRange": ">=0.2.0-alpha.8 <0.3.0"
     }
   ],
   "localization": {
@@ -16,5 +122,34 @@
       "i18n/en.json",
       "i18n/cs.json"
     ]
-  }
+  },
+  "operations": [
+    {
+      "operationId": "paymentsPaymentsList",
+      "method": "GET",
+      "path": "/api/v1/payments",
+      "description": "The payments of the current tenant, latest paidAt first; filter[sellerId], filter[invoiceId], filter[kind], filter[method], filter[channel] and a range of filter[paidAt] ([gte], [gt], [lte], [lt]).",
+      "permission": "Payments.Payments.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Payment"
+    },
+    {
+      "operationId": "paymentsPaymentsRecord",
+      "method": "POST",
+      "path": "/api/v1/payments",
+      "description": "Record money received: a seller, a method, paidAt, an amount and a currency, with or without a confirmed invoice of that seller in the same currency. The channel is the default of the method when left out. Needs an Idempotency-Key.",
+      "permission": "Payments.Payments.Record",
+      "tenancy": "tenantScoped",
+      "entity": "Payment"
+    },
+    {
+      "operationId": "paymentsPaymentsGet",
+      "method": "GET",
+      "path": "/api/v1/payments/{paymentId}",
+      "description": "One payment record.",
+      "permission": "Payments.Payments.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Payment"
+    }
+  ]
 }

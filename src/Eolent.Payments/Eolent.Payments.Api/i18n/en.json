@@ -1,1 +1,10 @@
-{}
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "The invoice does not exist or is not confirmed: only a confirmed invoice can be paid.",
+  "Payments.Payment.SellerMismatch.Detail": "The seller is not the seller of the invoice.",
+  "Payments.Payment.CurrencyMismatch.Detail": "The currency is not the currency of the invoice.",
+  "Payments.Payment.SellerNotFound.Detail": "The seller does not exist.",
+  "Payments.Payment.SellerNotActive.Detail": "The seller is deactivated and cannot receive a payment without an invoice.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "The currency is not the accounting currency of the seller: give the amount in the accounting currency.",
+  "Payments.Payment.ChannelRequired.Detail": "The payment method has no default channel: say where the payer was (inPerson, remote or postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "The money cannot have been received later than five minutes from now."
+}

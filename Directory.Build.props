@@ -18,7 +18,7 @@
 
   <!-- One version for every Eolent.Payments* package of this repository (hub ADR 0004 as amended by ADR 0013: lockstep per repository). The module manifest (module.json) carries the same version. -->
   <PropertyGroup>
-    <Version>0.2.0-alpha.7</Version>
+    <Version>0.2.0-alpha.8</Version>
     <Authors>Eolentis Labs</Authors>
     <Company>Eolentis Labs</Company>
     <Copyright>Copyright (c) Eolentis Labs</Copyright>

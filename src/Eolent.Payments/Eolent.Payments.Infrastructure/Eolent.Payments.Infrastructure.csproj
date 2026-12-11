@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Payments.Infrastructure</RootNamespace>
+    <Description>The Payments module's store over EF Core.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel.Data" />
+    <ProjectReference Include="..\Eolent.Payments.Application\Eolent.Payments.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Domain\Eolent.Payments.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

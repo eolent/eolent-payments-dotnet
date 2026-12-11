@@ -1,0 +1,5 @@
+# Eolent.Payments
+
+> The Payments add-on module of Eolent for .NET: payments received against invoices.
+
+Not built yet: the module is empty. Specification: https://github.com/eolent/eolent/blob/main/docs/prd/payments.md

@@ -1,0 +1,91 @@
+name: DCO
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-latest
+    steps:
+      # No `uses:` in this workflow, on purpose: Dependabot updates the actions a workflow uses, and a Dependabot
+      # commit that changes this file is never exempt from the sign-off (hub ADR 0002), so an action here would turn
+      # every one of those updates into a failing pull request. Plain git fetches the pull request's commits instead.
+      - name: Fetch the pull request's commits
+        env:
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          # The token goes to git through its environment (GIT_CONFIG_*), not its arguments, so it does not show in
+          # the command lines of running processes.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          export GIT_CONFIG_VALUE_0
+          # The base and head commits of this event are fetched by their ids, so the check runs on exactly the commits
+          # of this event even if the pull request was pushed to again since.
+          if ! git fetch -q --no-tags "$SERVER/$REPO" "$BASE_SHA" "$HEAD_SHA"; then
+            echo "::error::Could not fetch the commits of pull request $PR_NUMBER (base $BASE_SHA, head $HEAD_SHA): the token may lack the contents permission, a commit may be gone after a force-push, or GitHub may be unavailable. Re-run, and check the token if it fails again."
+            exit 1
+          fi
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            git cat-file -e "$sha^{commit}" || { echo "::error::Commit $sha was not fetched; the check would run on nothing."; exit 1; }
+          done
+      - name: Check Signed-off-by on every commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          # Files a Dependabot update in this repository may change (ADR 0002). Keep in step with .github/dependabot.yml.
+          DEPENDABOT_PATHS: '^(Directory\.Packages\.props|global\.json|\.config/dotnet-tools\.json|(src|tests)/.+/packages\.lock\.json|\.github/workflows/[^/]+\.ya?ml)$'
+        run: |
+          missing=0
+          dependabot_email='49699333+dependabot[bot]@users.noreply.github.com'
+          # A failed rev-list must fail the job, not leave an empty list that looks like "all signed off".
+          commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA") || { echo "::error::Could not list the commits of this pull request."; exit 1; }
+          for sha in $commits; do
+            # Hub ADR 0002 as amended by eolent/eolent#71: a commit on a pull request that Dependabot opened is exempt only if it is Dependabot's own:
+            # authored by Dependabot, committed and signed by GitHub (verified by GitHub's API; a local commit
+            # cannot carry that signature, but one made through GitHub's commit API by a person with push access can,
+            # a residual risk ADR 0002 accepts and leaves to the maintainer's review), and changing nothing except the files Dependabot updates
+            # (DEPENDABOT_PATHS). Any other commit on such a pull request needs a sign-off.
+            # This workflow file is never exempt, so an exempt commit cannot change the check that grants the exemption.
+            if [ "$PR_AUTHOR" = "dependabot[bot]" ] && [ "$(git show -s --format=%ae "$sha")" = "$dependabot_email" ]; then
+              if ! signature=$(gh api "repos/$REPO/commits/$sha" --jq '"\(.commit.verification.verified) \(.commit.committer.email)"'); then
+                echo "::error::Commit $sha: could not ask GitHub whether it is signed (API error), so it is treated as needing a sign-off; re-run the check."
+              elif [ "$signature" != "true noreply@github.com" ]; then
+                echo "::error::Commit $sha is authored as Dependabot but is not committed and signed by GitHub, so it needs a sign-off."
+              else
+                other=$(git diff-tree --no-commit-id --name-only -r "$sha" | { grep -vE "$DEPENDABOT_PATHS" || true; })
+                if git diff-tree --no-commit-id --name-only -r "$sha" | grep -qxF '.github/workflows/dco.yml'; then
+                  other=$(printf '%s\n%s' "$other" '.github/workflows/dco.yml' | sed '/^$/d')
+                fi
+                if [ -z "$other" ]; then
+                  echo "Commit $sha is a Dependabot update, exempt (ADR 0002)."
+                  continue
+                fi
+                echo "::error::Commit $sha is authored as Dependabot but changes files outside its updates (or this workflow), so it needs a sign-off:"
+                echo "$other" | sed 's/^/  /'
+              fi
+            fi
+            if ! git show -s --format=%B "$sha" | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
+              echo "::error::Commit $sha has no Signed-off-by line"
+              git show -s --format='  %h %s' "$sha"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Every commit needs a sign-off. Use 'git commit -s', or 'git rebase --signoff main' for existing commits."
+            echo "See CONTRIBUTING.md and docs/adr/0002-developer-certificate-of-origin.md."
+            exit 1
+          fi
+          echo "All commits are signed off."

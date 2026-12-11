@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels the run of the commit it replaces; runs on main are never cancelled.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      # The module's tests and the architecture rules. Tests marked [Trait("Category", "Database")] need a real database and run in the data jobs below.
+      - run: dotnet test --no-build -c Release --filter "Category!=Database"
+      - name: Pack (proves every source project packs)
+        run: dotnet pack --no-build -c Release -o artifacts
+      - name: Check the packages (metadata, readme, icon, licence, symbols, prefix)
+        run: python3 build/check-packages.py artifacts
+      - name: The module manifest has the version of the packages
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)
+          manifest=$(python3 -c 'import json; print(json.load(open("src/Eolent.Payments/Eolent.Payments.Api/module.json"))["version"])')
+          [[ "$version" == "$manifest" ]] || { echo "module.json has version $manifest, the packages $version: they must be equal (hub ADR 0004)."; exit 1; }
+      - name: The release gate refuses what it should
+        run: build/check-release-version.sh --self-test
+
+  # Formatting (CONTRIBUTING.md): the code is laid out as `dotnet format` lays it out, by the rules in .editorconfig (the same as in eolent-dotnet). The build already fails on
+  # the code-style and naming rules (EnforceCodeStyleInBuild); this job also checks whitespace, line breaks and the order of usings. Fix a failure with `dotnet format`.
+  format:
+    name: format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - name: Whitespace and usings
+        run: dotnet format whitespace Eolent.Payments.sln --no-restore --verify-no-changes
+      - name: Code style and naming
+        run: dotnet format style Eolent.Payments.sln --no-restore --verify-no-changes
+
+  data:
+    name: data (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, sqlserver]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - name: The data contract on a real ${{ matrix.database }} (Docker, Testcontainers)
+        run: dotnet test --no-build -c Release --filter "Database=${{ matrix.database }}"
+
+  licences:
+    name: licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore
+      - run: dotnet restore --locked-mode
+      - name: Check dependency licences against ADR 0005
+        run: >
+          dotnet nuget-license
+          -i Eolent.Payments.sln
+          -t
+          -a allowed-licenses.json
+          -mapping license-url-mappings.json
+          -override license-overrides.json
+          -ignore license-ignored-packages.json
+          -o Table

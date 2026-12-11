@@ -1,0 +1,51 @@
+name: Nightly (against the kernel's main)
+
+# Builds and tests this add-on against the current main branch of the kernel (eolent/eolent-dotnet), not the release it pins (decision 4 of the hub's add-on plan):
+# a kernel change that would break the add-on shows up here before the kernel releases it. It packs the kernel into a folder with a version above the pinned one,
+# restores this repository against that folder (not in locked mode: the kernel's version changes), and runs the module's tests, the architecture rules and the data
+# contract on PostgreSQL. A failure is a signal for the kernel's maintainers or for a change here; it never blocks a pull request.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  against-kernel-main:
+    name: add-on against kernel main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent-dotnet
+          ref: main
+          path: kernel
+      # The formatting rules are a copy of the kernel's (CONTRIBUTING.md: a change to a rule starts there). A difference is drift: copy the kernel's file here.
+      - name: The .editorconfig is the kernel's
+        run: |
+          diff -u kernel/.editorconfig .editorconfig || { echo "The .editorconfig differs from the one of eolent/eolent-dotnet main: copy it here."; exit 1; }
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Pack the kernel at a nightly version
+        id: kernel
+        run: |
+          base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' kernel/Directory.Build.props | head -n 1)
+          version="$base.nightly.$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "The kernel at $(git -C kernel rev-parse --short HEAD), packed as $version."
+          cd kernel
+          dotnet restore --locked-mode
+          dotnet pack -c Release -o "$RUNNER_TEMP/kernel-feed" -p:Version="$version"
+      - name: Use the packed kernel
+        run: dotnet nuget add source "$RUNNER_TEMP/kernel-feed" --name kernel-main --configfile nuget.config
+      - name: Restore, build and test against it
+        env:
+          KERNEL: ${{ steps.kernel.outputs.version }}
+        run: |
+          dotnet restore -p:EolentKernelVersion="$KERNEL" -p:RestoreLockedMode=false --force-evaluate
+          dotnet build --no-restore -c Release -p:EolentKernelVersion="$KERNEL"
+          dotnet test --no-build -c Release --filter "Category!=Database|Database=postgresql"

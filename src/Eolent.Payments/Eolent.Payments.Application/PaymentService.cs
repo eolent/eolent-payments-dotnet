@@ -7,9 +7,11 @@ using Eolent.Invoicing.Contracts;
 using Eolent.Kernel.Authorization;
 using Eolent.Kernel.Errors;
 using Eolent.Kernel.Identifiers;
+using Eolent.Kernel.Outbox;
 using Eolent.Kernel.Persistence;
 using Eolent.Kernel.Settings;
 using Eolent.Kernel.Validation;
+using Eolent.Payments.Contracts;
 using Eolent.Payments.Domain;
 
 namespace Eolent.Payments.Application;
@@ -23,8 +25,8 @@ public sealed record PaymentDetail(Payment Payment, IReadOnlyList<Payment> Refun
 /// <summary>What changed in a balance with one record (the seam of <see cref="PaymentService"/>).</summary>
 /// <param name="Balance">The balance after the change.</param>
 /// <param name="PreviousState">The state before, or null when the record opened the balance.</param>
-/// <param name="Record">The record that moved the balance.</param>
-public sealed record BalanceChange(PaymentBalance Balance, string? PreviousState, Payment Record);
+/// <param name="Record">The record that moved the balance, or null when the balance came into being with the confirmation of its invoice (P6).</param>
+public sealed record BalanceChange(PaymentBalance Balance, string? PreviousState, Payment? Record);
 
 /// <summary>The use cases of payments: record one (PRD R1 to R3, P1, H1), refund (P3) and reverse (P2) one, keep the balance of an invoice (P4 to P6), list and read them (A1, B3).</summary>
 public sealed class PaymentService
@@ -41,9 +43,10 @@ public sealed class PaymentService
     private readonly IIdGenerator _ids;
     private readonly TimeProvider _time;
     private readonly ICallerAccessor _caller;
+    private readonly IOutbox _outbox;
 
     /// <summary>Creates the service.</summary>
-    public PaymentService(IPaymentStore store, IPaymentBalanceStore balances, IInvoiceLookup invoices, ISellerLookup sellers, ISettings settings, IUnitOfWork unit, IIdGenerator ids, TimeProvider time, ICallerAccessor caller)
+    public PaymentService(IPaymentStore store, IPaymentBalanceStore balances, IInvoiceLookup invoices, ISellerLookup sellers, ISettings settings, IUnitOfWork unit, IIdGenerator ids, TimeProvider time, ICallerAccessor caller, IOutbox outbox)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(balances);
@@ -54,6 +57,7 @@ public sealed class PaymentService
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(outbox);
         _store = store;
         _balances = balances;
         _invoices = invoices;
@@ -63,6 +67,7 @@ public sealed class PaymentService
         _ids = ids;
         _time = time;
         _caller = caller;
+        _outbox = outbox;
     }
 
     // The body path is a JSON Pointer (RFC 6901).
@@ -147,6 +152,7 @@ public sealed class PaymentService
             RecordedAt = now,
         };
         _store.Add(payment);
+        PublishRecord(payment);
         await ApplyToBalanceAsync(payment, invoiceInfo, now, cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
         return payment;
@@ -234,6 +240,7 @@ public sealed class PaymentService
             RecordedAt = now,
         };
         _store.Add(refund);
+        PublishRecord(refund);
         await ApplyToBalanceAsync(refund, invoice, now, cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
         return refund;
@@ -295,9 +302,63 @@ public sealed class PaymentService
             RecordedAt = now,
         };
         _store.Add(reversal);
+        PublishRecord(reversal);
         await ApplyToBalanceAsync(reversal, null, now, cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
         return reversal;
+    }
+
+    /// <summary>
+    /// Handles the confirmation of an invoice (PRD P6, P7, B2): the balance comes into being at version 1, and an invoice confirmed <c>paidAtConfirmation</c> with a grand total above zero gets its one record of the grand total,
+    /// with the method of the invoice, channel <c>inPerson</c> and <c>paidAt</c> the confirmation time. Delivery is at least once: a repeat records nothing more, also after the record was reversed (the database holds it unique).
+    /// </summary>
+    public async Task HandleInvoiceConfirmedAsync(Guid invoiceId, DateTimeOffset confirmedAt, CancellationToken cancellationToken)
+    {
+        var invoice = await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The confirmed invoice {invoiceId} is not visible yet; the event is delivered again.");
+        var now = Truncate(_time.GetUtcNow());
+        var hasRecord = await _store.HasConfirmationRecordAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+        if (invoice.PaidAtConfirmation && invoice.GrandTotal > 0m && !hasRecord)
+        {
+            if (!PaymentMethods.IsValid(invoice.PaymentMethod))
+            {
+                throw new InvalidOperationException($"The invoice {invoiceId} is paid at confirmation with the method '{invoice.PaymentMethod}', which Payments does not know.");
+            }
+
+            var payment = new Payment
+            {
+                Id = _ids.NewId(),
+                SellerId = invoice.SellerId,
+                InvoiceId = invoiceId,
+                InvoiceNumber = invoice.DocumentNumber,
+                Kind = PaymentKinds.Payment,
+                Method = invoice.PaymentMethod!,
+                Channel = PaymentChannels.InPerson,
+                PaidAt = Truncate(confirmedAt.ToUniversalTime()),
+                Amount = invoice.GrandTotal,
+                Currency = invoice.Currency,
+                AccountingAmount = invoice.GrandTotalAccounting,
+                AccountingCurrency = invoice.AccountingCurrency,
+                RecordedAtConfirmation = true,
+                RecordedBy = null,
+                RecordedAt = now,
+            };
+            _store.Add(payment);
+            PublishRecord(payment);
+            await ApplyToBalanceAsync(payment, invoice, now, cancellationToken).ConfigureAwait(false);
+        }
+        else if (await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false) is null)
+        {
+            var balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now);
+            _balances.Add(balance);
+            AfterBalanceChanged(new BalanceChange(balance, null, null));
+        }
+        else
+        {
+            return;
+        }
+
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // The refunds among the records that point at a payment, less those that a reversal cancelled.
@@ -339,19 +400,40 @@ public sealed class PaymentService
             balance.Apply(record.Amount, now);
         }
 
-        await AfterBalanceChangedAsync(new BalanceChange(balance, previous, record), cancellationToken).ConfigureAwait(false);
+        AfterBalanceChanged(new BalanceChange(balance, previous, record));
+    }
+
+    // P8: every record publishes exactly one event, saved with it in the same unit of work.
+    private void PublishRecord(Payment record)
+    {
+        var type = record.Kind switch
+        {
+            PaymentKinds.Refund => PaymentEvents.Refunded,
+            PaymentKinds.Reversal => PaymentEvents.Reversed,
+            _ => PaymentEvents.Received,
+        };
+        _outbox.Publish(
+            type,
+            new PaymentRecordEventData(record.Id, record.SellerId, record.InvoiceId, record.InvoiceNumber, record.Kind, record.Method, record.Channel, record.PaidAt, record.Amount, record.Currency, record.AccountingAmount, record.AccountingCurrency, record.LocationCode, record.RegisterCode, record.ReceiptNumber, record.RecordedAtConfirmation, record.OriginalPaymentId),
+            record.Id.ToString());
     }
 
     /// <summary>
-    /// The seam where a balance has changed and nothing is saved yet. The events <c>payments.invoice.balance-changed</c> and <c>.paid</c> (B1), the event of the record (P8) and the call that tells Invoicing the paid state (B2)
-    /// belong here, in the same unit of work as the record and the balance. Nothing is published yet.
+    /// A balance has changed and nothing is saved yet: publishes <c>payments.invoice.balance-changed</c> for every change, also when the state stays the same, and <c>payments.invoice.paid</c> when the state enters <c>paid</c> or <c>overpaid</c>
+    /// from another one (PRD B1). The events are saved with the record and the balance. Telling Invoicing the paid state (B2) follows the balance event, after the commit, so that it can be retried without touching the record.
     /// </summary>
-    private static Task AfterBalanceChangedAsync(BalanceChange change, CancellationToken cancellationToken)
+    private void AfterBalanceChanged(BalanceChange change)
     {
-        ArgumentNullException.ThrowIfNull(change);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.CompletedTask;
+        var balance = change.Balance;
+        var subject = balance.InvoiceId.ToString();
+        _outbox.Publish(PaymentEvents.BalanceChanged, new BalanceChangedEventData(balance.InvoiceId, balance.State, balance.GrandTotal, balance.PaidAmount, balance.Outstanding, balance.Currency, balance.Version), subject);
+        if (IsPaid(balance.State) && !IsPaid(change.PreviousState) && change.Record is { } record)
+        {
+            _outbox.Publish(PaymentEvents.InvoicePaid, new InvoicePaidEventData(balance.InvoiceId, balance.InvoiceNumber, balance.SellerId, balance.GrandTotal, balance.PaidAmount, balance.Currency, record.Id, record.Kind, record.PaidAt), subject);
+        }
     }
+
+    private static bool IsPaid(string? state) => state is BalanceStates.Paid or BalanceStates.Overpaid;
 
     // A record whose position among the records of its original, or whose balance, was taken by a request that committed first is a lost race, like a stale version (X1): the caller repeats it from a fresh read.
     private async Task CommitAsync(CancellationToken cancellationToken)

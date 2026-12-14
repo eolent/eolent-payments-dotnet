@@ -79,7 +79,7 @@ public abstract class PaymentsDataContract
     }
 
     /// <summary>A seller of Invoicing with a series, and one confirmed invoice of it for <paramref name="total"/> in <paramref name="currency"/>.</summary>
-    private static async Task<(Guid Seller, Guid Invoice)> SellerWithInvoiceAsync(ServiceProvider host, decimal total = 100m, string currency = "CZK", decimal? rate = null)
+    private static async Task<(Guid Seller, Guid Invoice)> SellerWithInvoiceAsync(ServiceProvider host, decimal total = 100m, string currency = "CZK", decimal? rate = null, bool paidAtConfirmation = false)
     {
         await using var scope = host.CreateAsyncScope();
         var sellers = scope.ServiceProvider.GetRequiredService<SellerService>();
@@ -87,7 +87,7 @@ public abstract class PaymentsDataContract
         await sellers.AddSeriesAsync(seller, new CreateSeries("{yyyy}{counter:0000}", 1), CancellationToken.None);
         var taxRate = await scope.ServiceProvider.GetRequiredService<TaxRateService>().CreateAsync(new CreateTaxRate("Standard", 21m), CancellationToken.None);
         var invoices = scope.ServiceProvider.GetRequiredService<InvoiceService>();
-        var draft = await invoices.CreateAsync(new CreateInvoice(seller.Id, CustomerCompany, new DateOnly(2026, 11, 24), currency, ConversionRate: rate), CancellationToken.None);
+        var draft = await invoices.CreateAsync(new CreateInvoice(seller.Id, CustomerCompany, new DateOnly(2026, 11, 24), currency, ConversionRate: rate, PaymentMethod: paidAtConfirmation ? "cash" : null, PaidAtConfirmation: paidAtConfirmation), CancellationToken.None);
         await invoices.AddLineAsync(draft, new CreateLine(taxRate.Id, "Work", LineTotal: total), CancellationToken.None);
         await invoices.ConfirmAsync(draft, CancellationToken.None);
         return (seller.Id, draft.Id);
@@ -282,6 +282,94 @@ public abstract class PaymentsDataContract
     {
         await using var scope = host.CreateAsyncScope();
         return [.. (await scope.ServiceProvider.GetRequiredService<PaymentService>().ListAsync(500, null, false, new PaymentFilter(), CancellationToken.None)).Items];
+    }
+
+    // P7 in the database: at most one record made at confirmation per invoice, also after it was reversed, so that a redelivered event records nothing more.
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task The_record_made_at_confirmation_is_unique_per_invoice_also_when_reversed_and_other_payments_of_the_invoice_are_not_limited()
+    {
+        using var host = Host(Guid.NewGuid().ToString());
+        using var tenant = AmbientTenantContext.Use(TenantA);
+        var seller = Guid.NewGuid();
+        var invoice = Guid.NewGuid();
+        var otherInvoice = Guid.NewGuid();
+        static Payment Confirmation(Guid seller, Guid invoice, bool atConfirmation = true) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            SellerId = seller,
+            InvoiceId = invoice,
+            InvoiceNumber = "1",
+            Kind = PaymentKinds.Payment,
+            Method = PaymentMethods.Cash,
+            Channel = PaymentChannels.InPerson,
+            PaidAt = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero),
+            Amount = 10m,
+            Currency = "CZK",
+            AccountingAmount = 10m,
+            AccountingCurrency = "CZK",
+            RecordedAtConfirmation = atConfirmation,
+            RecordedAt = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero),
+        };
+
+        var first = Confirmation(seller, invoice);
+        await SaveAsync(host, first);
+        await RejectedAsync(host, Confirmation(seller, invoice));
+        await SaveAsync(host, Confirmation(seller, otherInvoice));
+
+        // Reversed, it still counts: a second one is refused.
+        await SaveAsync(host, new Payment
+        {
+            Id = Guid.CreateVersion7(),
+            SellerId = seller,
+            InvoiceId = invoice,
+            InvoiceNumber = "1",
+            Kind = PaymentKinds.Reversal,
+            OriginalPaymentId = first.Id,
+            Sequence = 1,
+            Method = PaymentMethods.Cash,
+            Channel = PaymentChannels.InPerson,
+            PaidAt = first.PaidAt,
+            Amount = -10m,
+            Currency = "CZK",
+            AccountingAmount = -10m,
+            AccountingCurrency = "CZK",
+            RecordedAt = first.RecordedAt,
+        });
+        await RejectedAsync(host, Confirmation(seller, invoice));
+
+        // Payments made by hand are not limited: many per invoice.
+        await SaveAsync(host, Confirmation(seller, invoice, atConfirmation: false));
+        await SaveAsync(host, Confirmation(seller, invoice, atConfirmation: false));
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    [Trait("requirement", "X1")]
+    public async Task A_confirmation_delivered_many_times_at_once_records_one_payment_and_opens_one_balance_at_version_one()
+    {
+        using var host = Host(Guid.NewGuid().ToString());
+        using var tenant = AmbientTenantContext.Use(TenantA);
+        var (seller, invoice) = await SellerWithInvoiceAsync(host, 100m, paidAtConfirmation: true);
+        var unpaid = await InvoiceOfAsync(host, seller, 50m);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => RetriedAsync(host, async h =>
+        {
+            await using var scope = h.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<PaymentService>();
+            await service.HandleInvoiceConfirmedAsync(invoice, new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero), CancellationToken.None);
+            await service.HandleInvoiceConfirmedAsync(unpaid, new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero), CancellationToken.None);
+            return 0;
+        }))));
+
+        var record = Assert.Single(await AllAsync(host));
+        Assert.Equal((invoice, true, 121m), (record.InvoiceId, record.RecordedAtConfirmation, record.Amount));
+        await using var read = host.CreateAsyncScope();
+        var service = read.ServiceProvider.GetRequiredService<PaymentService>();
+        var paid = await service.GetBalanceRequiredAsync(invoice, CancellationToken.None);
+        Assert.Equal(("paid", 1L), (paid.State, paid.Version));
+        var open = await service.GetBalanceRequiredAsync(unpaid, CancellationToken.None);
+        Assert.Equal(("unpaid", 1L, 0m), (open.State, open.Version, open.PaidAmount));
     }
 
     // Two requests that both read the payment as it was before either was saved: one of them loses. The service turns the loss into the conflict a caller repeats.

@@ -65,12 +65,41 @@ public sealed class HttpTests : IDisposable
     }
 
     /// <summary>A confirmed invoice with one line of <paramref name="total"/> (VAT 21 % on top), in <paramref name="currency"/>.</summary>
-    private async Task<string> ConfirmedInvoiceAsync(HttpClient client, World world, decimal total = 100m, string currency = "CZK", decimal? rate = null)
+    private async Task<string> ConfirmedInvoiceAsync(HttpClient client, World world, decimal total = 100m, string currency = "CZK", decimal? rate = null, string? paymentMethod = null, bool paidAtConfirmation = false)
     {
-        var (id, tag) = await PostAsync(client, "/api/v1/invoices", new { sellerId = world.Seller, customerCompanyId = world.Customer, issueDate = "2026-11-24", currency, conversionRate = rate });
+        var (id, tag) = await PostAsync(client, "/api/v1/invoices", new { sellerId = world.Seller, customerCompanyId = world.Customer, issueDate = "2026-11-24", currency, conversionRate = rate, paymentMethod, paidAtConfirmation });
         var line = await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/invoices/{id}/lines", new { taxRateId = world.Rate, narration = "Work", lineTotal = total }, Guid.NewGuid().ToString(), tag)), HttpStatusCode.Created);
         await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/invoices/{id}/confirm", null, Guid.NewGuid().ToString(), line.Headers.ETag!.Tag)), HttpStatusCode.OK);
+
+        // The balance comes into being when the outbox delivers the confirmation (P6); a record made before that would race it.
+        await WaitAsync(async () => (await client.GetAsync($"/api/v1/payment-balances/{id}")).StatusCode == HttpStatusCode.OK);
         return id;
+    }
+
+    /// <summary>Waits until the outbox has delivered what a condition looks for (at least once delivery is asynchronous).</summary>
+    private static async Task WaitAsync(Func<Task<bool>> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "The outbox did not deliver in time.");
+            await Task.Delay(25);
+        }
+    }
+
+    private async Task<JsonElement> InvoiceAsync(HttpClient client, string id)
+        => await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/invoices/{id}"), HttpStatusCode.OK));
+
+    /// <summary>Waits until Invoicing shows the payment state of the version.</summary>
+    private async Task<JsonElement> InvoiceAtVersionAsync(HttpClient client, string id, long version)
+    {
+        JsonElement invoice = default;
+        await WaitAsync(async () =>
+        {
+            invoice = await InvoiceAsync(client, id);
+            return invoice.TryGetProperty("paymentStateVersion", out var v) && v.ValueKind == JsonValueKind.Number && v.GetInt64() >= version;
+        });
+        return invoice;
     }
 
     private async Task<JsonElement> RecordAsync(HttpClient client, object body, string? key = null, HttpStatusCode status = HttpStatusCode.Created)
@@ -433,23 +462,26 @@ public sealed class HttpTests : IDisposable
         async Task<JsonElement> BalanceAsync(string id) => await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{id}"), HttpStatusCode.OK));
         var first = (await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-5), amount = 40, currency = "CZK" })).GetProperty("id").GetString()!;
         var balance = await BalanceAsync(invoice);
-        Assert.Equal((invoice, invoice, 121m, 40m, 81m, "partlyPaid", 1L), (balance.GetProperty("id").GetString(), balance.GetProperty("invoiceId").GetString(), balance.GetProperty("grandTotal").GetDecimal(), balance.GetProperty("paidAmount").GetDecimal(),
+        Assert.Equal((invoice, invoice, 121m, 40m, 81m, "partlyPaid", 2L), (balance.GetProperty("id").GetString(), balance.GetProperty("invoiceId").GetString(), balance.GetProperty("grandTotal").GetDecimal(), balance.GetProperty("paidAmount").GetDecimal(),
             balance.GetProperty("outstanding").GetDecimal(), balance.GetProperty("state").GetString(), balance.GetProperty("version").GetInt64()));
         Assert.Equal(("CZK", "20260001"), (balance.GetProperty("currency").GetString(), balance.GetProperty("invoiceNumber").GetString()));
 
         await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-4), amount = 81, currency = "CZK" });
         balance = await BalanceAsync(invoice);
-        Assert.Equal(("paid", 2L, 0m), (balance.GetProperty("state").GetString(), balance.GetProperty("version").GetInt64(), balance.GetProperty("outstanding").GetDecimal()));
+        Assert.Equal(("paid", 3L, 0m), (balance.GetProperty("state").GetString(), balance.GetProperty("version").GetInt64(), balance.GetProperty("outstanding").GetDecimal()));
         await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-3), amount = 1, currency = "CZK" });
-        Assert.Equal(("overpaid", 3L, 122m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
+        Assert.Equal(("overpaid", 4L, 122m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
         await ReverseAsync(client, first, new { paidAt = Now() });
-        Assert.Equal(("partlyPaid", 4L, 82m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
+        Assert.Equal(("partlyPaid", 5L, 82m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
 
-        // P6: the invoice that has no record has no balance: it is not in the list and reading it is a 404.
-        await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{other}"), HttpStatusCode.NotFound);
+        // P6: an invoice confirmed while the module is installed has its balance from the confirmation: unpaid, version 1. An unknown id is a 404.
+        var untouched = await BalanceAsync(other);
+        Assert.Equal(("unpaid", 1L, 0m, 242m), (untouched.GetProperty("state").GetString(), untouched.GetProperty("version").GetInt64(), untouched.GetProperty("paidAmount").GetDecimal(), untouched.GetProperty("outstanding").GetDecimal()));
+        await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{Guid.NewGuid()}"), HttpStatusCode.NotFound);
         await ExpectAsync(await client.GetAsync("/api/v1/payment-balances/not-a-guid"), HttpStatusCode.NotFound);
         var list = await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync("/api/v1/payment-balances?include=totalCount"), HttpStatusCode.OK));
-        Assert.Equal([invoice], list.GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()));
+        Assert.Equal(new[] { invoice, other }.Order(), list.GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()!));
+        Assert.Equal([other], (await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances?filter[state]=unpaid"))).GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()));
 
         await RecordAsync(client, new { sellerId = world.Seller, invoiceId = other, method = "cash", paidAt = Now(-2), amount = 242, currency = "CZK" });
         var all = await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances"));
@@ -465,6 +497,51 @@ public sealed class HttpTests : IDisposable
         var next = await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payment-balances?limit=1&cursor={Uri.EscapeDataString(cursor)}"));
         Assert.Equal(JsonValueKind.Null, next.TryGetProperty("nextCursor", out var more) ? more.ValueKind : JsonValueKind.Null);
         Assert.NotEqual(page.GetProperty("items")[0].GetProperty("invoiceId").GetString(), next.GetProperty("items")[0].GetProperty("invoiceId").GetString());
+        Assert.Empty(_host.Errors);
+    }
+
+    [Fact]
+    [Trait("requirement", "B2")]
+    [Trait("requirement", "P6")]
+    public async Task Invoicing_is_told_the_paid_state_at_confirmation_and_after_every_change_with_the_version_and_overpaid_is_sent_as_paid()
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        var invoice = await ConfirmedInvoiceAsync(client, world, 100m);
+
+        var shown = await InvoiceAtVersionAsync(client, invoice, 1);
+        Assert.Equal(("unpaid", 0m, 1L), (shown.GetProperty("paymentState").GetString(), shown.GetProperty("paidAmount").GetDecimal(), shown.GetProperty("paymentStateVersion").GetInt64()));
+
+        await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-5), amount = 21, currency = "CZK" });
+        shown = await InvoiceAtVersionAsync(client, invoice, 2);
+        Assert.Equal(("partlyPaid", 21m, 2L), (shown.GetProperty("paymentState").GetString(), shown.GetProperty("paidAmount").GetDecimal(), shown.GetProperty("paymentStateVersion").GetInt64()));
+
+        await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-4), amount = 105, currency = "CZK" });
+        shown = await InvoiceAtVersionAsync(client, invoice, 3);
+        Assert.Equal(("paid", 126m, 3L), (shown.GetProperty("paymentState").GetString(), shown.GetProperty("paidAmount").GetDecimal(), shown.GetProperty("paymentStateVersion").GetInt64()));
+        Assert.Empty(_host.Errors);
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    [Trait("requirement", "B2")]
+    public async Task An_invoice_confirmed_paid_at_confirmation_gets_one_in_person_payment_of_the_grand_total_and_a_paid_balance_and_invoice()
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        var before = DateTimeOffset.UtcNow.AddSeconds(-5);
+        var invoice = await ConfirmedInvoiceAsync(client, world, 100m, paymentMethod: "card", paidAtConfirmation: true);
+
+        var list = await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/payments?filter[invoiceId]={invoice}"), HttpStatusCode.OK));
+        var payment = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(("payment", "card", "inPerson", 121m, "CZK", true), (payment.GetProperty("kind").GetString(), payment.GetProperty("method").GetString(), payment.GetProperty("channel").GetString(), payment.GetProperty("amount").GetDecimal(),
+            payment.GetProperty("currency").GetString(), payment.GetProperty("recordedAtConfirmation").GetBoolean()));
+        Assert.InRange(payment.GetProperty("paidAt").GetDateTimeOffset(), before, DateTimeOffset.UtcNow.AddSeconds(5));
+        var balance = await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{invoice}"), HttpStatusCode.OK));
+        Assert.Equal(("paid", 121m, 1L), (balance.GetProperty("state").GetString(), balance.GetProperty("paidAmount").GetDecimal(), balance.GetProperty("version").GetInt64()));
+
+        var shown = await InvoiceAtVersionAsync(client, invoice, 1);
+        Assert.Equal(("paid", 121m), (shown.GetProperty("paymentState").GetString(), shown.GetProperty("paidAmount").GetDecimal()));
         Assert.Empty(_host.Errors);
     }
 

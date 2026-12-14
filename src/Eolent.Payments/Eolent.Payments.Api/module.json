@@ -126,6 +126,43 @@
       "scope": "tenant"
     }
   ],
+  "events": [
+    {
+      "name": "payments.payment.received",
+      "direction": "publishes",
+      "entity": "Payment",
+      "description": "Money was received (kind payment)."
+    },
+    {
+      "name": "payments.payment.refunded",
+      "direction": "publishes",
+      "entity": "Payment",
+      "description": "Money was given back for an earlier payment (kind refund)."
+    },
+    {
+      "name": "payments.payment.reversed",
+      "direction": "publishes",
+      "entity": "Payment",
+      "description": "A record made by mistake was cancelled (kind reversal)."
+    },
+    {
+      "name": "payments.invoice.balance-changed",
+      "direction": "publishes",
+      "entity": "PaymentBalance",
+      "description": "The balance of an invoice changed: the version grew by one, also when the state stayed."
+    },
+    {
+      "name": "payments.invoice.paid",
+      "direction": "publishes",
+      "entity": "PaymentBalance",
+      "description": "The balance of an invoice entered paid or overpaid from another state."
+    },
+    {
+      "name": "invoicing.invoice.confirmed",
+      "direction": "subscribes",
+      "description": "An invoice was confirmed: its balance comes into being, and an invoice paid at confirmation gets its payment (PRD P6, P7)."
+    }
+  ],
   "dependencies": [
     {
       "name": "invoicing",

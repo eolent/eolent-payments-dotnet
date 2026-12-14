@@ -74,7 +74,7 @@ public sealed class PaymentsHost : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new Capture(Errors));
         builder.Configuration["Parties:TombstoneSecret"] = "test-secret-of-the-installation";
-        builder.Services.AddEolent(modules => modules.AddModule(new PartiesModule()).AddModule(new InvoicingModule()).AddModule(new PaymentsModule()));
+        builder.Services.AddEolent(modules => modules.AddModule(new PartiesModule()).AddModule(new InvoicingModule { AcceptsPaymentState = true }).AddModule(new PaymentsModule()));
         builder.Services.AddEolentTenancy();
         builder.Services.AddSingleton<ITenantDirectory>(new Tenants());
         builder.Services.AddEolentAuthorization(options => options.HostPrincipalsMayHoldTenantPermissions = true);

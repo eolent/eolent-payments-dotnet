@@ -113,4 +113,4 @@ jobs:
         with:
           node-version: 22
       - name: Payments (every requirement of the PRD has a test, except those of later slices)
-        run: node hub/scripts/requirements-check.mjs hub/docs/prd/payments.md tests/Eolent.Payments.Tests tests/Shared/PaymentsContract --module payments --fail-on-missing --allow-missing P7,P8,H3,B2,K2
+        run: node hub/scripts/requirements-check.mjs hub/docs/prd/payments.md tests/Eolent.Payments.Tests tests/Shared/PaymentsContract --module payments --fail-on-missing --allow-missing H3

@@ -39,6 +39,12 @@ public sealed class PaymentsHost : IAsyncDisposable
     /// <summary>May record and read payments.</summary>
     public static readonly Guid Recorder = Guid.Parse("a0000000-0000-4000-8000-0000000000cc");
 
+    /// <summary>May refund and read payments.</summary>
+    public static readonly Guid Refunder = Guid.Parse("a0000000-0000-4000-8000-0000000000ee");
+
+    /// <summary>May reverse and read payments.</summary>
+    public static readonly Guid Reverser = Guid.Parse("a0000000-0000-4000-8000-0000000000ff");
+
     /// <summary>Holds a permission of Invoicing only.</summary>
     public static readonly Guid Outsider = Guid.Parse("a0000000-0000-4000-8000-0000000000dd");
 
@@ -76,6 +82,8 @@ public sealed class PaymentsHost : IAsyncDisposable
         grants.Set(Admin, ConformanceFixture.TenantA, true);
         grants.Set(Reader, ConformanceFixture.TenantA, false, "Payments.Payments", "Payments.Payments.Read");
         grants.Set(Recorder, ConformanceFixture.TenantA, false, "Payments.Payments", "Payments.Payments.Read", "Payments.Payments.Record");
+        grants.Set(Refunder, ConformanceFixture.TenantA, false, "Payments.Payments", "Payments.Payments.Read", "Payments.Payments.Refund");
+        grants.Set(Reverser, ConformanceFixture.TenantA, false, "Payments.Payments", "Payments.Payments.Read", "Payments.Payments.Reverse");
         grants.Set(Outsider, ConformanceFixture.TenantA, false, "Invoicing.Invoices", "Invoicing.Invoices.Read");
         grants.Set(ConformanceFixture.UserB.Subject, ConformanceFixture.TenantB, true);
         builder.Services.AddSingleton<IGrantStore>(grants);

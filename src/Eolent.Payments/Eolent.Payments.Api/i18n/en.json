@@ -6,5 +6,11 @@
   "Payments.Payment.SellerNotActive.Detail": "The seller is deactivated and cannot receive a payment without an invoice.",
   "Payments.Payment.AccountingAmountRequired.Detail": "The currency is not the accounting currency of the seller: give the amount in the accounting currency.",
   "Payments.Payment.ChannelRequired.Detail": "The payment method has no default channel: say where the payer was (inPerson, remote or postalCollection).",
-  "Payments.Payment.PaidAtInFuture.Detail": "The money cannot have been received later than five minutes from now."
+  "Payments.Payment.PaidAtInFuture.Detail": "The money cannot have been received later than five minutes from now.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Only a payment can be refunded: a refund or a reversal cannot.",
+  "Payments.Payment.PaymentReversed.Detail": "The payment was reversed and cannot be refunded.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "The refund is more than the payment still holds: its amount minus its refunds that are not reversed.",
+  "Payments.Payment.ReversalOfReversal.Detail": "A reversal cannot be reversed: record the payment again instead.",
+  "Payments.Payment.AlreadyReversed.Detail": "The record was reversed already; a record is reversed at most once.",
+  "Payments.Payment.HasRefunds.Detail": "The payment has refunds that are not reversed: reverse those first."
 }

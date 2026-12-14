@@ -18,6 +18,16 @@
       "name": "Payments.Payments.Record",
       "displayName": "Record a payment",
       "parent": "Payments.Payments"
+    },
+    {
+      "name": "Payments.Payments.Refund",
+      "displayName": "Refund a payment",
+      "parent": "Payments.Payments"
+    },
+    {
+      "name": "Payments.Payments.Reverse",
+      "displayName": "Reverse a record",
+      "parent": "Payments.Payments"
     }
   ],
   "entities": [
@@ -26,6 +36,12 @@
       "description": "One recorded movement of money for a seller: immutable once recorded.",
       "tenancy": "tenantScoped",
       "auditing": true
+    },
+    {
+      "name": "PaymentBalance",
+      "description": "What one invoice still owes: the sum of the signed amounts of its records, its state and a version. Computed from the records; a client never writes it.",
+      "tenancy": "tenantScoped",
+      "auditing": false
     }
   ],
   "settings": [
@@ -125,6 +141,24 @@
   },
   "operations": [
     {
+      "operationId": "paymentsBalancesList",
+      "method": "GET",
+      "path": "/api/v1/payment-balances",
+      "description": "The balances of the invoices that have a record, by invoice; filter[invoiceId] and filter[state]. An invoice with no record has no balance and is not listed.",
+      "permission": "Payments.Payments.Read",
+      "tenancy": "tenantScoped",
+      "entity": "PaymentBalance"
+    },
+    {
+      "operationId": "paymentsBalancesGet",
+      "method": "GET",
+      "path": "/api/v1/payment-balances/{invoiceId}",
+      "description": "The balance of one invoice: grand total, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.",
+      "permission": "Payments.Payments.Read",
+      "tenancy": "tenantScoped",
+      "entity": "PaymentBalance"
+    },
+    {
       "operationId": "paymentsPaymentsList",
       "method": "GET",
       "path": "/api/v1/payments",
@@ -146,8 +180,26 @@
       "operationId": "paymentsPaymentsGet",
       "method": "GET",
       "path": "/api/v1/payments/{paymentId}",
-      "description": "One payment record.",
+      "description": "One payment record, with the refunds and the reversal that point at it.",
       "permission": "Payments.Payments.Read",
+      "tenancy": "tenantScoped",
+      "entity": "Payment"
+    },
+    {
+      "operationId": "paymentsPaymentsReverse",
+      "method": "POST",
+      "path": "/api/v1/payments/{paymentId}/actions/reverse",
+      "description": "Cancel a record made by mistake with a reversal of its full amount, which takes the original's method, channel, location and register and has its own paidAt; answers with the reversal. It targets a payment or a refund, never a reversal; a record is reversed at most once; a payment with refunds that are not reversed cannot be reversed. Needs an Idempotency-Key.",
+      "permission": "Payments.Payments.Reverse",
+      "tenancy": "tenantScoped",
+      "entity": "Payment"
+    },
+    {
+      "operationId": "paymentsPaymentsRefund",
+      "method": "POST",
+      "path": "/api/v1/payments/{paymentId}/refunds",
+      "description": "Give back part or all of a payment: at most its amount minus its refunds that are not reversed. The refund has its own method, channel and paidAt, and the payment's currency, invoice and seller; the caller sends a positive amount and the record keeps it negative. A reversed payment cannot be refunded. Needs an Idempotency-Key.",
+      "permission": "Payments.Payments.Refund",
       "tenancy": "tenantScoped",
       "entity": "Payment"
     }

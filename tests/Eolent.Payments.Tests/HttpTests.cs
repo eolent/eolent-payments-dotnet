@@ -99,7 +99,14 @@ public sealed class HttpTests : IDisposable
         Assert.Equal(body.GetProperty("recordedAt").GetString(), body.GetProperty("createdAt").GetString());
 
         var read = await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/payments/{id}"), HttpStatusCode.OK));
-        Assert.Equal(body.GetRawText(), read.GetRawText());
+
+        // The detail is the record, with the refunds and the reversal that point at it.
+        foreach (var property in body.EnumerateObject())
+        {
+            Assert.Equal(property.Value.GetRawText(), read.GetProperty(property.Name).GetRawText());
+        }
+
+        Assert.Equal(0, read.GetProperty("refunds").GetArrayLength());
     }
 
     [Fact]
@@ -297,5 +304,208 @@ public sealed class HttpTests : IDisposable
         Assert.Empty((await PaymentsHost.ReadAsync(await ExpectAsync(await stranger.GetAsync("/api/v1/payments"), HttpStatusCode.OK))).GetProperty("items").EnumerateArray());
         await RecordAsync(stranger, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(), amount = 5, currency = "CZK" }, status: HttpStatusCode.BadRequest);
         await RecordAsync(stranger, new { sellerId = world.Seller, method = "cash", paidAt = Now(), amount = 5, currency = "CZK" }, status: HttpStatusCode.BadRequest);
+    }
+
+    private async Task<JsonElement> RefundAsync(HttpClient client, string paymentId, object body, HttpStatusCode status = HttpStatusCode.Created, string? key = null)
+        => await PaymentsHost.ReadAsync(await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", body, key ?? Guid.NewGuid().ToString())), status));
+
+    private async Task<JsonElement> ReverseAsync(HttpClient client, string paymentId, object body, HttpStatusCode status = HttpStatusCode.Created, string? key = null)
+        => await PaymentsHost.ReadAsync(await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{paymentId}/actions/reverse", body, key ?? Guid.NewGuid().ToString())), status));
+
+    private static string Code(JsonElement problem) => problem.GetProperty("errors")[0].GetProperty("code").GetString()!;
+
+    private async Task<(HttpClient Client, string Seller, string Invoice, string Payment)> PaidInvoiceAsync(decimal paid = 100m)
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        var invoice = await ConfirmedInvoiceAsync(client, world);
+        var payment = (await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-10), amount = paid, currency = "CZK", locationCode = "shop-1", registerCode = "reg-2" })).GetProperty("id").GetString()!;
+        return (client, world.Seller, invoice, payment);
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    [Trait("requirement", "R4")]
+    public async Task A_refund_is_made_with_a_key_has_a_negative_amount_and_the_original_s_currency_invoice_and_seller()
+    {
+        var (client, seller, invoice, payment) = await PaidInvoiceAsync();
+        var refused = await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{payment}/refunds", new { method = "bankTransfer", paidAt = Now(), amount = 10 })), HttpStatusCode.BadRequest);
+        Assert.Equal("Idempotency-Key", (await PaymentsHost.ReadAsync(refused)).GetProperty("errors")[0].GetProperty("parameter").GetString());
+
+        var refundBody = new { method = "bankTransfer", paidAt = Now(), amount = 30.5m, note = "returned" };
+        var response = await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{payment}/refunds", refundBody, "k-refund")), HttpStatusCode.Created);
+        var refund = await PaymentsHost.ReadAsync(response);
+        var id = refund.GetProperty("id").GetString();
+        Assert.Equal($"/api/v1/payments/{id}", response.Headers.Location!.OriginalString);
+        Assert.Equal(("refund", payment, "bankTransfer", "remote", -30.5m, "CZK", -30.5m, seller, invoice), (
+            refund.GetProperty("kind").GetString(), refund.GetProperty("originalPaymentId").GetString(), refund.GetProperty("method").GetString(), refund.GetProperty("channel").GetString(),
+            refund.GetProperty("amount").GetDecimal(), refund.GetProperty("currency").GetString(), refund.GetProperty("accountingAmount").GetDecimal(), refund.GetProperty("sellerId").GetString(), refund.GetProperty("invoiceId").GetString()));
+
+        // A repeat with the same key returns the first refund and gives back nothing more.
+        var repeat = await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{payment}/refunds", refundBody, "k-refund")), HttpStatusCode.Created);
+        Assert.Equal(id, (await PaymentsHost.ReadAsync(repeat)).GetProperty("id").GetString());
+        Assert.Equal(2, (await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payments"))).GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task A_refund_over_what_is_left_a_refund_of_a_refund_and_an_unknown_payment_are_refused()
+    {
+        var (client, _, _, payment) = await PaidInvoiceAsync();
+        Assert.Equal("Payments.Payment.RefundExceedsPayment", Code(await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 100.01m }, HttpStatusCode.BadRequest)));
+        var refund = (await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 100 })).GetProperty("id").GetString()!;
+        Assert.Equal("Payments.Payment.RefundExceedsPayment", Code(await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 0.01m }, HttpStatusCode.BadRequest)));
+        Assert.Equal("Payments.Payment.RefundOfNonPayment", Code(await RefundAsync(client, refund, new { method = "bankTransfer", paidAt = Now(), amount = 1 }, HttpStatusCode.BadRequest)));
+        await RefundAsync(client, Guid.NewGuid().ToString(), new { method = "bankTransfer", paidAt = Now(), amount = 1 }, HttpStatusCode.NotFound);
+        await RefundAsync(client, "not-a-guid", new { method = "bankTransfer", paidAt = Now(), amount = 1 }, HttpStatusCode.NotFound);
+        await RefundAsync(client, payment, new { method = "card", paidAt = Now(), amount = 1 }, HttpStatusCode.BadRequest);
+        Assert.Empty(_host.Errors);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    [Trait("requirement", "R4")]
+    public async Task A_reversal_answers_with_the_reversal_and_takes_the_original_s_method_channel_location_and_register()
+    {
+        var (client, _, _, payment) = await PaidInvoiceAsync();
+        var refused = await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/payments/{payment}/actions/reverse", new { paidAt = Now() })), HttpStatusCode.BadRequest);
+        Assert.Equal("Idempotency-Key", (await PaymentsHost.ReadAsync(refused)).GetProperty("errors")[0].GetProperty("parameter").GetString());
+
+        var reverseBody = new { paidAt = Now(), note = "typo" };
+        var reversal = await ReverseAsync(client, payment, reverseBody, key: "k-reverse");
+        Assert.Equal(("reversal", payment, "cash", "inPerson", "shop-1", "reg-2", -100m, "typo"), (
+            reversal.GetProperty("kind").GetString(), reversal.GetProperty("originalPaymentId").GetString(), reversal.GetProperty("method").GetString(), reversal.GetProperty("channel").GetString(),
+            reversal.GetProperty("locationCode").GetString(), reversal.GetProperty("registerCode").GetString(), reversal.GetProperty("amount").GetDecimal(), reversal.GetProperty("note").GetString()));
+        Assert.Equal(reversal.GetProperty("id").GetString(), (await ReverseAsync(client, payment, reverseBody, key: "k-reverse")).GetProperty("id").GetString());
+
+        Assert.Equal("Payments.Payment.AlreadyReversed", Code(await ReverseAsync(client, payment, new { paidAt = Now() }, HttpStatusCode.BadRequest)));
+        Assert.Equal("Payments.Payment.ReversalOfReversal", Code(await ReverseAsync(client, reversal.GetProperty("id").GetString()!, new { paidAt = Now() }, HttpStatusCode.BadRequest)));
+        Assert.Equal("Payments.Payment.PaymentReversed", Code(await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 1 }, HttpStatusCode.BadRequest)));
+        await ReverseAsync(client, Guid.NewGuid().ToString(), new { paidAt = Now() }, HttpStatusCode.NotFound);
+        Assert.Empty(_host.Errors);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task A_payment_with_a_refund_that_is_not_reversed_cannot_be_reversed()
+    {
+        var (client, _, _, payment) = await PaidInvoiceAsync();
+        var refund = (await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 10 })).GetProperty("id").GetString()!;
+        Assert.Equal("Payments.Payment.HasRefunds", Code(await ReverseAsync(client, payment, new { paidAt = Now() }, HttpStatusCode.BadRequest)));
+        var reversal = await ReverseAsync(client, refund, new { paidAt = Now() });
+        Assert.Equal((10m, "refund"), (reversal.GetProperty("amount").GetDecimal(), (await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payments/{refund}"))).GetProperty("kind").GetString()));
+        await ReverseAsync(client, payment, new { paidAt = Now() });
+    }
+
+    [Fact]
+    [Trait("requirement", "A1")]
+    public async Task The_detail_of_a_record_shows_its_refunds_and_its_reversal_and_the_list_does_not()
+    {
+        var (client, _, _, payment) = await PaidInvoiceAsync();
+        var first = (await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 10 })).GetProperty("id").GetString()!;
+        var second = (await RefundAsync(client, payment, new { method = "bankTransfer", paidAt = Now(), amount = 20 })).GetProperty("id").GetString()!;
+        var reversal = (await ReverseAsync(client, first, new { paidAt = Now() })).GetProperty("id").GetString()!;
+
+        var detail = await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payments/{payment}"));
+        Assert.Equal([first, second], detail.GetProperty("refunds").EnumerateArray().Select(static r => r.GetProperty("id").GetString()));
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("reversal").ValueKind);
+        var refundDetail = await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payments/{first}"));
+        Assert.Equal(reversal, refundDetail.GetProperty("reversal").GetProperty("id").GetString());
+        Assert.Equal(0, refundDetail.GetProperty("refunds").GetArrayLength());
+
+        var list = await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payments?filter[kind]=refund"));
+        Assert.Equal(2, list.GetProperty("items").GetArrayLength());
+        Assert.False(list.GetProperty("items")[0].TryGetProperty("refunds", out _));
+    }
+
+    [Fact]
+    [Trait("requirement", "P4")]
+    [Trait("requirement", "P5")]
+    [Trait("requirement", "B1")]
+    [Trait("requirement", "B3")]
+    public async Task The_balance_of_an_invoice_follows_its_records_with_a_version_that_grows_and_is_listed_and_filtered()
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        var invoice = await ConfirmedInvoiceAsync(client, world, 100m);
+        var other = await ConfirmedInvoiceAsync(client, world, 200m);
+
+        async Task<JsonElement> BalanceAsync(string id) => await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{id}"), HttpStatusCode.OK));
+        var first = (await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-5), amount = 40, currency = "CZK" })).GetProperty("id").GetString()!;
+        var balance = await BalanceAsync(invoice);
+        Assert.Equal((invoice, invoice, 121m, 40m, 81m, "partlyPaid", 1L), (balance.GetProperty("id").GetString(), balance.GetProperty("invoiceId").GetString(), balance.GetProperty("grandTotal").GetDecimal(), balance.GetProperty("paidAmount").GetDecimal(),
+            balance.GetProperty("outstanding").GetDecimal(), balance.GetProperty("state").GetString(), balance.GetProperty("version").GetInt64()));
+        Assert.Equal(("CZK", "20260001"), (balance.GetProperty("currency").GetString(), balance.GetProperty("invoiceNumber").GetString()));
+
+        await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-4), amount = 81, currency = "CZK" });
+        balance = await BalanceAsync(invoice);
+        Assert.Equal(("paid", 2L, 0m), (balance.GetProperty("state").GetString(), balance.GetProperty("version").GetInt64(), balance.GetProperty("outstanding").GetDecimal()));
+        await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "cash", paidAt = Now(-3), amount = 1, currency = "CZK" });
+        Assert.Equal(("overpaid", 3L, 122m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
+        await ReverseAsync(client, first, new { paidAt = Now() });
+        Assert.Equal(("partlyPaid", 4L, 82m), ((await BalanceAsync(invoice)).GetProperty("state").GetString(), (await BalanceAsync(invoice)).GetProperty("version").GetInt64(), (await BalanceAsync(invoice)).GetProperty("paidAmount").GetDecimal()));
+
+        // P6: the invoice that has no record has no balance: it is not in the list and reading it is a 404.
+        await ExpectAsync(await client.GetAsync($"/api/v1/payment-balances/{other}"), HttpStatusCode.NotFound);
+        await ExpectAsync(await client.GetAsync("/api/v1/payment-balances/not-a-guid"), HttpStatusCode.NotFound);
+        var list = await PaymentsHost.ReadAsync(await ExpectAsync(await client.GetAsync("/api/v1/payment-balances?include=totalCount"), HttpStatusCode.OK));
+        Assert.Equal([invoice], list.GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()));
+
+        await RecordAsync(client, new { sellerId = world.Seller, invoiceId = other, method = "cash", paidAt = Now(-2), amount = 242, currency = "CZK" });
+        var all = await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances"));
+        Assert.Equal(2, all.GetProperty("items").GetArrayLength());
+        Assert.Equal(new[] { invoice, other }.Order(), all.GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()!));
+        Assert.Equal([other], (await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances?filter[state]=paid"))).GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()));
+        Assert.Equal([invoice], (await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payment-balances?filter[invoiceId]={invoice}"))).GetProperty("items").EnumerateArray().Select(static b => b.GetProperty("invoiceId").GetString()));
+        Assert.Equal(0, (await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances?filter[state]=unpaid"))).GetProperty("items").GetArrayLength());
+
+        var page = await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances?limit=1"));
+        var cursor = page.GetProperty("nextCursor").GetString();
+        Assert.NotNull(cursor);
+        var next = await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payment-balances?limit=1&cursor={Uri.EscapeDataString(cursor)}"));
+        Assert.Equal(JsonValueKind.Null, next.TryGetProperty("nextCursor", out var more) ? more.ValueKind : JsonValueKind.Null);
+        Assert.NotEqual(page.GetProperty("items")[0].GetProperty("invoiceId").GetString(), next.GetProperty("items")[0].GetProperty("invoiceId").GetString());
+        Assert.Empty(_host.Errors);
+    }
+
+    [Fact]
+    [Trait("requirement", "P6")]
+    public async Task A_payment_without_an_invoice_makes_no_balance()
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        await RecordAsync(client, new { sellerId = world.Seller, method = "cash", paidAt = Now(), amount = 5, currency = "CZK" });
+        Assert.Empty((await PaymentsHost.ReadAsync(await client.GetAsync("/api/v1/payment-balances"))).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    [Trait("requirement", "X2")]
+    public async Task Permissions_decide_who_refunds_who_reverses_and_who_reads_balances()
+    {
+        var (admin, _, invoice, payment) = await PaidInvoiceAsync();
+        object Refund() => new { method = "bankTransfer", paidAt = Now(), amount = 1 };
+        await RefundAsync(_host.Client(PaymentsHost.Recorder), payment, Refund(), HttpStatusCode.Forbidden);
+        await RefundAsync(_host.Client(PaymentsHost.Reverser), payment, Refund(), HttpStatusCode.Forbidden);
+        await RefundAsync(_host.Client(PaymentsHost.Outsider), payment, Refund(), HttpStatusCode.Forbidden);
+        await ReverseAsync(_host.Client(PaymentsHost.Recorder), payment, new { paidAt = Now() }, HttpStatusCode.Forbidden);
+        await ReverseAsync(_host.Client(PaymentsHost.Refunder), payment, new { paidAt = Now() }, HttpStatusCode.Forbidden);
+        await RefundAsync(_host.Client(PaymentsHost.Refunder), payment, Refund());
+
+        var reverser = _host.Client(PaymentsHost.Reverser);
+        var refundId = (await PaymentsHost.ReadAsync(await admin.GetAsync($"/api/v1/payments/{payment}"))).GetProperty("refunds")[0].GetProperty("id").GetString()!;
+        await ReverseAsync(reverser, refundId, new { paidAt = Now() });
+
+        await ExpectAsync(await _host.Client(PaymentsHost.Reader).GetAsync($"/api/v1/payment-balances/{invoice}"), HttpStatusCode.OK);
+        await ExpectAsync(await _host.Client(PaymentsHost.Reader).GetAsync("/api/v1/payment-balances"), HttpStatusCode.OK);
+        await ExpectAsync(await _host.Client(PaymentsHost.Outsider).GetAsync($"/api/v1/payment-balances/{invoice}"), HttpStatusCode.Forbidden);
+        await ExpectAsync(await _host.Client(PaymentsHost.Outsider).GetAsync("/api/v1/payment-balances"), HttpStatusCode.Forbidden);
+
+        // Another tenant sees no balance and cannot refund or reverse the record of this one.
+        var stranger = _host.Client(ConformanceFixture.UserB.Subject, ConformanceFixture.TenantB);
+        await ExpectAsync(await stranger.GetAsync($"/api/v1/payment-balances/{invoice}"), HttpStatusCode.NotFound);
+        Assert.Empty((await PaymentsHost.ReadAsync(await stranger.GetAsync("/api/v1/payment-balances"))).GetProperty("items").EnumerateArray());
+        await RefundAsync(stranger, payment, Refund(), HttpStatusCode.NotFound);
+        await ReverseAsync(stranger, payment, new { paidAt = Now() }, HttpStatusCode.NotFound);
+        Assert.Empty(_host.Errors);
     }
 }

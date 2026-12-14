@@ -15,7 +15,7 @@ namespace Eolent.Payments.Tests;
 /// <summary>The manifest <c>operations</c> of the module are generated from its endpoints, never hand-written (decision MF1).</summary>
 public sealed class ManifestOperationsTests
 {
-    private static readonly string[] Expected = ["paymentsPaymentsGet", "paymentsPaymentsList", "paymentsPaymentsRecord"];
+    private static readonly string[] Expected = ["paymentsBalancesGet", "paymentsBalancesList", "paymentsPaymentsGet", "paymentsPaymentsList", "paymentsPaymentsRecord", "paymentsPaymentsRefund", "paymentsPaymentsReverse"];
 
     private static string ManifestPath()
     {

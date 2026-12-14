@@ -1,6 +1,7 @@
 using System;
 using Eolent.Kernel.Data;
 using Eolent.Kernel.Modules;
+using Eolent.Kernel.Outbox;
 using Eolent.Payments.Application;
 using Eolent.Payments.Contracts;
 using Eolent.Payments.Infrastructure;
@@ -24,6 +25,10 @@ public sealed class PaymentsModule : EolentModule
         services.TryAddScoped<IPaymentStore, EfPaymentStore>();
         services.TryAddScoped<IPaymentBalanceStore, EfPaymentBalanceStore>();
         services.TryAddScoped<PaymentService>();
+
+        // P6, P7 and B2: the confirmation of an invoice, and telling Invoicing the paid state after every change of a balance. The outbox delivers both, at least once.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventSubscriber, InvoiceConfirmedSubscriber>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventSubscriber, InvoicePaymentStateSubscriber>());
 
         // What other modules use (PRD K1): both interfaces are served by one object per request.
         services.TryAddScoped<PaymentLookups>();

@@ -6,12 +6,16 @@ using System.Threading.Tasks;
 using Eolent.Invoicing.Contracts;
 using Eolent.Kernel.Authorization;
 using Eolent.Kernel.Errors;
+using Eolent.Kernel.Events;
 using Eolent.Kernel.Identifiers;
+using Eolent.Kernel.Outbox;
 using Eolent.Kernel.Persistence;
 using Eolent.Kernel.Settings;
 using Eolent.Payments.Application;
 using Eolent.Payments.Contracts;
 using Eolent.Payments.Domain;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Eolent.Payments.Tests;
 
@@ -35,6 +39,8 @@ public sealed class PaymentServiceTests
         public Task<int> CountAsync(PaymentFilter filter, CancellationToken cancellationToken) => Task.FromResult(Rows.Count);
 
         public void Add(Payment payment) => Rows.Add(payment);
+
+        public Task<bool> HasConfirmationRecordAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult(Rows.Any(r => r.InvoiceId == invoiceId && r.RecordedAtConfirmation));
 
         public Task<IReadOnlyList<Payment>> ListPointingAtAsync(IReadOnlyCollection<Guid> originalIds, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<Payment>>([.. Rows.Where(r => r.OriginalPaymentId is { } o && originalIds.Contains(o)).OrderBy(static r => r.Sequence)]);
@@ -108,6 +114,32 @@ public sealed class PaymentServiceTests
         public Task<SettingState> GetStateAsync(string name, SettingLevel level, SettingContext? context = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
+    /// <summary>The events a unit of work publishes, kept as the type, the data and the subject; nothing is built or checked against a manifest here.</summary>
+    internal sealed class Events : IOutbox
+    {
+        public List<(string Type, object Data, string? Subject)> Published { get; } = [];
+
+        public IReadOnlyList<EventEnvelope> Pending => [];
+
+        public IReadOnlyList<DeferredEvent> Deferred => [];
+
+        public void Add(EventEnvelope envelope) => throw new NotSupportedException();
+
+        public EventEnvelope Publish<T>(string type, T data, string? subject = null)
+            where T : notnull
+        {
+            Published.Add((type, data, subject));
+            return null!;
+        }
+
+        public Guid PublishAfterNumbering<T>(string type, Func<T> data, string? subject = null)
+            where T : notnull => throw new NotSupportedException();
+
+        public void Clear() => Published.Clear();
+
+        public IEnumerable<T> Of<T>(string type) => Published.Where(p => p.Type == type).Select(static p => (T)p.Data);
+    }
+
     private sealed class Unit : IUnitOfWork
     {
         public int Commits { get; private set; }
@@ -150,6 +182,8 @@ public sealed class PaymentServiceTests
 
         public Unit Unit { get; } = new();
 
+        public Events Outbox { get; } = new();
+
         public FixedTime Time { get; } = new(Now);
 
         public Fixture()
@@ -158,7 +192,7 @@ public sealed class PaymentServiceTests
             Sellers.Rows[OtherSeller] = new SellerInfo(OtherSeller, "CZK", false);
         }
 
-        public PaymentService Service => new(Store, Balances, Invoices, Sellers, Settings, Unit, new Ids(), Time, new AmbientCaller());
+        public PaymentService Service => new(Store, Balances, Invoices, Sellers, Settings, Unit, new Ids(), Time, new AmbientCaller(), Outbox);
 
         public InvoiceInfo AddInvoice(Guid? id = null, Guid? seller = null, string currency = "CZK", string accounting = "CZK", decimal rate = 1m, decimal grandTotal = 121m)
         {
@@ -769,6 +803,254 @@ public sealed class PaymentServiceTests
         Assert.Equal((90m, 10m, "partlyPaid", 2L), (one!.PaidAmount, one.Outstanding, one.State, one.Version));
         Assert.Null(await balances.GetAsync(other.Id, CancellationToken.None));
         Assert.Equal([invoice.Id], (await balances.GetManyAsync([invoice.Id, other.Id], CancellationToken.None)).Select(static b => b.InvoiceId));
+    }
+
+    private static Task<Payment> PaidNowAsync(Fixture fixture, decimal amount, Guid? invoice = null) => fixture.Service.RecordAsync(Cash(amount: amount, invoice: invoice), CancellationToken.None);
+
+    [Fact]
+    [Trait("requirement", "P8")]
+    public async Task Every_record_publishes_exactly_one_event_by_kind_with_signed_amounts_and_neither_a_person_nor_the_note()
+    {
+        var fixture = new Fixture();
+        using var caller = AmbientCaller.Use(new Caller(PrincipalKind.User, User, Guid.NewGuid()));
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var payment = await fixture.Service.RecordAsync(Cash(amount: 100m, invoice: invoice.Id) with { Note = "secret note", LocationCode = "shop-1" }, CancellationToken.None);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(10m), CancellationToken.None);
+        var reversal = await fixture.Service.ReverseAsync(refund.Id, new ReversePayment(Now, "again"), CancellationToken.None);
+
+        var received = Assert.Single(fixture.Outbox.Of<PaymentRecordEventData>(PaymentEvents.Received));
+        var refunded = Assert.Single(fixture.Outbox.Of<PaymentRecordEventData>(PaymentEvents.Refunded));
+        var reversed = Assert.Single(fixture.Outbox.Of<PaymentRecordEventData>(PaymentEvents.Reversed));
+        Assert.Equal((payment.Id, "payment", 100m, "shop-1", false, null), (received.PaymentId, received.Kind, received.Amount, received.LocationCode, received.RecordedAtConfirmation, received.OriginalPaymentId));
+        Assert.Equal((refund.Id, "refund", -10m, payment.Id), (refunded.PaymentId, refunded.Kind, refunded.Amount, refunded.OriginalPaymentId));
+        Assert.Equal((reversal.Id, "reversal", 10m, refund.Id), (reversed.PaymentId, reversed.Kind, reversed.Amount, reversed.OriginalPaymentId));
+        Assert.All(fixture.Outbox.Published.Where(static p => p.Data is PaymentRecordEventData), p => Assert.Equal(((PaymentRecordEventData)p.Data).PaymentId.ToString(), p.Subject));
+
+        // K2: no person and no note in an event; the data types have neither.
+        var names = typeof(PaymentRecordEventData).GetProperties().Select(static p => p.Name).ToList();
+        Assert.DoesNotContain(names, static n => n.Contains("Note", StringComparison.Ordinal) || n.Contains("RecordedBy", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("requirement", "K2")]
+    public async Task The_data_of_the_events_leave_out_an_absent_value_and_hold_neither_a_person_nor_the_note()
+    {
+        var fixture = new Fixture();
+        using var caller = AmbientCaller.Use(new Caller(PrincipalKind.User, User, Guid.NewGuid()));
+        var payment = await fixture.Service.RecordAsync(Cash(amount: 10m) with { Note = "secret note" }, CancellationToken.None);
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(fixture.Outbox.Of<PaymentRecordEventData>(PaymentEvents.Received).Single(), WebJson);
+        var names = json.EnumerateObject().Select(static p => p.Name).ToList();
+        Assert.Equal(["paymentId", "sellerId", "kind", "method", "channel", "paidAt", "amount", "currency", "accountingAmount", "accountingCurrency", "recordedAtConfirmation"], names);
+        Assert.DoesNotContain("secret", json.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(User.ToString(), json.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(payment.Id, json.GetProperty("paymentId").GetGuid());
+        Assert.Equal(10m, json.GetProperty("amount").GetDecimal());
+    }
+
+    [Fact]
+    [Trait("requirement", "P8")]
+    public async Task A_payment_without_an_invoice_publishes_its_event_and_no_balance_event()
+    {
+        var fixture = new Fixture();
+        await PaidNowAsync(fixture, 10m);
+
+        Assert.Single(fixture.Outbox.Published);
+        Assert.Equal(PaymentEvents.Received, fixture.Outbox.Published[0].Type);
+    }
+
+    [Fact]
+    [Trait("requirement", "B1")]
+    public async Task Every_change_publishes_balance_changed_with_the_version_also_when_the_state_stays_and_paid_only_when_the_state_enters_paid_or_overpaid()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var first = await PaidNowAsync(fixture, 30m, invoice.Id);
+        await PaidNowAsync(fixture, 20m, invoice.Id);
+        Assert.Empty(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+        var third = await PaidNowAsync(fixture, 50m, invoice.Id);
+        var paid = Assert.Single(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+        Assert.Equal((invoice.Id, "20260001", Seller, 100m, 100m, "CZK", third.Id, "payment"), (paid.InvoiceId, paid.InvoiceNumber, paid.SellerId, paid.GrandTotal, paid.PaidAmount, paid.Currency, paid.PaymentId, paid.Kind));
+        await PaidNowAsync(fixture, 5m, invoice.Id);
+        Assert.Single(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+
+        var changes = fixture.Outbox.Of<BalanceChangedEventData>(PaymentEvents.BalanceChanged).ToList();
+        Assert.Equal([1L, 2L, 3L, 4L], changes.Select(static c => c.Version));
+        Assert.Equal(["partlyPaid", "partlyPaid", "paid", "overpaid"], changes.Select(static c => c.State));
+        Assert.Equal((105m, 0m, 100m, "CZK"), (changes[3].PaidAmount, changes[3].Outstanding, changes[3].GrandTotal, changes[3].Currency));
+        Assert.Equal(invoice.Id.ToString(), fixture.Outbox.Published.First(static p => p.Data is BalanceChangedEventData).Subject);
+        Assert.Equal(first.InvoiceId, invoice.Id);
+    }
+
+    [Fact]
+    [Trait("requirement", "B1")]
+    public async Task The_reversal_of_a_refund_that_brings_the_balance_back_to_paid_publishes_paid_with_the_reversal()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var payment = await PaidNowAsync(fixture, 100m, invoice.Id);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(40m), CancellationToken.None);
+        var reversal = await fixture.Service.ReverseAsync(refund.Id, new ReversePayment(Now.AddMinutes(2), null), CancellationToken.None);
+
+        var paid = fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid).ToList();
+        Assert.Equal(2, paid.Count);
+        Assert.Equal((reversal.Id, "reversal", Now.AddMinutes(2)), (paid[1].PaymentId, paid[1].Kind, paid[1].PaidAt));
+    }
+
+    private static InvoiceInfo PaidAtConfirmation(InvoiceInfo invoice, string method = "cash", bool paid = true)
+        => invoice with { PaidAtConfirmation = paid, PaymentMethod = method };
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task An_invoice_confirmed_paid_records_one_payment_of_the_grand_total_in_person_at_the_confirmation_time_and_opens_a_paid_balance()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m, rate: 25m, currency: "EUR", accounting: "CZK");
+        fixture.Invoices.Rows[invoice.Id] = PaidAtConfirmation(invoice, "card");
+        var confirmed = Now.AddMinutes(-3);
+
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, confirmed, CancellationToken.None);
+
+        var payment = Assert.Single(fixture.Store.Rows);
+        Assert.Equal((invoice.Id, "payment", "card", "inPerson", confirmed, 121m, "EUR", 3025m, "CZK", true, null), (payment.InvoiceId, payment.Kind, payment.Method, payment.Channel, payment.PaidAt, payment.Amount, payment.Currency, payment.AccountingAmount, payment.AccountingCurrency, payment.RecordedAtConfirmation, payment.RecordedBy));
+        var balance = Assert.Single(fixture.Balances.Rows);
+        Assert.Equal((1L, "paid", 121m), (balance.Version, balance.State, balance.PaidAmount));
+        Assert.True(Assert.Single(fixture.Outbox.Of<PaymentRecordEventData>(PaymentEvents.Received)).RecordedAtConfirmation);
+        Assert.Single(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+        Assert.Equal(1, fixture.Unit.Commits);
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task A_redelivered_confirmation_records_nothing_more_also_after_the_record_was_reversed()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+        fixture.Invoices.Rows[invoice.Id] = PaidAtConfirmation(invoice);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+        Assert.Single(fixture.Store.Rows);
+
+        await fixture.Service.ReverseAsync(fixture.Store.Rows[0].Id, new ReversePayment(Now, null), CancellationToken.None);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+
+        Assert.Equal(2, fixture.Store.Rows.Count);
+        Assert.Equal(2L, Assert.Single(fixture.Balances.Rows).Version);
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task An_invoice_not_paid_at_confirmation_or_with_a_grand_total_of_zero_records_no_payment()
+    {
+        var fixture = new Fixture();
+        var unpaid = fixture.AddInvoice(grandTotal: 121m);
+        var free = fixture.AddInvoice(grandTotal: 0m);
+        fixture.Invoices.Rows[free.Id] = PaidAtConfirmation(free);
+
+        await fixture.Service.HandleInvoiceConfirmedAsync(unpaid.Id, Now, CancellationToken.None);
+        await fixture.Service.HandleInvoiceConfirmedAsync(free.Id, Now, CancellationToken.None);
+
+        Assert.Empty(fixture.Store.Rows);
+        Assert.Equal(["unpaid", "paid"], fixture.Balances.Rows.OrderBy(static b => b.GrandTotal == 0m).Select(static b => b.State));
+    }
+
+    [Fact]
+    [Trait("requirement", "P6")]
+    public async Task The_confirmation_of_an_invoice_opens_its_balance_at_version_one_unpaid_and_publishes_it_once()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+
+        var balance = Assert.Single(fixture.Balances.Rows);
+        Assert.Equal((1L, "unpaid", 0m, 121m), (balance.Version, balance.State, balance.PaidAmount, balance.GrandTotal));
+        var change = Assert.Single(fixture.Outbox.Of<BalanceChangedEventData>(PaymentEvents.BalanceChanged));
+        Assert.Equal((invoice.Id, "unpaid", 121m, 1L), (change.InvoiceId, change.State, change.Outstanding, change.Version));
+        Assert.Empty(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+        Assert.Equal(1, fixture.Unit.Commits);
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task The_confirmation_of_an_invoice_the_lookup_does_not_show_is_delivered_again_later()
+    {
+        var fixture = new Fixture();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.HandleInvoiceConfirmedAsync(Guid.NewGuid(), Now, CancellationToken.None));
+        Assert.Empty(fixture.Store.Rows);
+    }
+
+    private sealed class Sink : IInvoicePaymentState
+    {
+        public List<(Guid Invoice, string State, decimal Paid, long Version)> Calls { get; } = [];
+
+        public Task<bool> UpdateAsync(Guid invoiceId, string paymentState, decimal paidAmount, long version, CancellationToken cancellationToken)
+        {
+            Calls.Add((invoiceId, paymentState, paidAmount, version));
+            return Task.FromResult(true);
+        }
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static EventEnvelope Envelope(string type, object data)
+        => new()
+        {
+            Id = Guid.NewGuid(),
+            Source = "urn:eolent:module:payments",
+            Type = type,
+            Time = Now,
+            ActorType = ActorType.System,
+            TraceParent = "00-00000000000000000000000000000001-0000000000000001-01",
+            Data = System.Text.Json.JsonSerializer.SerializeToElement(data, WebJson),
+        };
+
+    [Theory]
+    [Trait("requirement", "B2")]
+    [InlineData("unpaid", "unpaid")]
+    [InlineData("partlyPaid", "partlyPaid")]
+    [InlineData("paid", "paid")]
+    [InlineData("overpaid", "paid")]
+    public async Task The_paid_state_is_sent_to_invoicing_with_the_paid_amount_and_the_version_and_overpaid_is_sent_as_paid(string state, string sent)
+    {
+        var sink = new Sink();
+        var services = new ServiceCollection().AddSingleton<IInvoicePaymentState>(sink).BuildServiceProvider();
+        var subscriber = new InvoicePaymentStateSubscriber(services, NullLogger<InvoicePaymentStateSubscriber>.Instance);
+        var invoice = Guid.NewGuid();
+
+        await subscriber.HandleAsync(Envelope(PaymentEvents.BalanceChanged, new BalanceChangedEventData(invoice, state, 100m, 130m, 0m, "CZK", 7)), CancellationToken.None);
+
+        Assert.Equal((invoice, sent, 130m, 7L), Assert.Single(sink.Calls));
+        Assert.Equal([PaymentEvents.BalanceChanged], subscriber.EventTypes);
+    }
+
+    [Fact]
+    [Trait("requirement", "B2")]
+    public async Task When_the_host_has_not_granted_the_write_the_delivery_fails_so_that_it_is_repeated_and_nothing_is_lost()
+    {
+        var subscriber = new InvoicePaymentStateSubscriber(new ServiceCollection().BuildServiceProvider(), NullLogger<InvoicePaymentStateSubscriber>.Instance);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => subscriber.HandleAsync(Envelope(PaymentEvents.BalanceChanged, new BalanceChangedEventData(Guid.NewGuid(), "paid", 1m, 1m, 0m, "CZK", 1)), CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("requirement", "P7")]
+    public async Task The_confirmation_subscriber_reads_the_invoice_and_the_time_from_the_event()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+        fixture.Invoices.Rows[invoice.Id] = PaidAtConfirmation(invoice);
+        var subscriber = new InvoiceConfirmedSubscriber(fixture.Service);
+
+        await subscriber.HandleAsync(Envelope(InvoicingEvents.InvoiceConfirmed, new { invoiceId = invoice.Id, confirmedAt = "2026-12-11T09:30:00Z" }), CancellationToken.None);
+        Assert.Equal(new DateTimeOffset(2026, 12, 11, 9, 30, 0, TimeSpan.Zero), Assert.Single(fixture.Store.Rows).PaidAt);
+
+        var second = fixture.AddInvoice(grandTotal: 50m);
+        fixture.Invoices.Rows[second.Id] = PaidAtConfirmation(second);
+        await subscriber.HandleAsync(Envelope(InvoicingEvents.InvoiceConfirmed, new { invoiceId = second.Id }), CancellationToken.None);
+        Assert.Equal(Now, fixture.Store.Rows.Single(r => r.InvoiceId == second.Id).PaidAt);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => subscriber.HandleAsync(Envelope(InvoicingEvents.InvoiceConfirmed, new { other = 1 }), CancellationToken.None));
     }
 
     [Fact]

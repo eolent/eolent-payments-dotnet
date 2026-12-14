@@ -43,6 +43,9 @@ public sealed class PaymentsModel : IModuleModel
             // X1: the position of a refund or a reversal among the records of its original is unique, so that two requests that read the same records cannot both be saved; and a record is reversed at most once (P2).
             payment.HasIndex(static p => new { p.TenantId, p.OriginalPaymentId, p.Sequence }).IsUnique().HasDatabaseName("ux_payments_payment_sequence").HasFilter("\"Sequence\" IS NOT NULL");
             payment.HasIndex(static p => new { p.TenantId, p.OriginalPaymentId }).IsUnique().HasDatabaseName("ux_payments_payment_reversal").HasFilter("\"Kind\" = 'reversal'");
+
+            // P7: at most one record made at confirmation per invoice, also after it was reversed, so that a redelivered event records nothing more.
+            payment.HasIndex(static p => new { p.TenantId, p.InvoiceId }).IsUnique().HasDatabaseName("ux_payments_payment_confirmation").HasFilter("\"RecordedAtConfirmation\" = '1'");
             payment.HasIndex(static p => new { p.TenantId, p.PaidAt, p.Id });
             payment.HasIndex(static p => new { p.TenantId, p.SellerId, p.PaidAt });
             payment.HasIndex(static p => new { p.TenantId, p.InvoiceId, p.PaidAt });
@@ -194,6 +197,10 @@ public sealed class EfPaymentStore : IPaymentStore
         return await _context.Set<Payment>().AsNoTracking().Where(p => p.OriginalPaymentId != null && ids.Contains(p.OriginalPaymentId.Value)).OrderBy(static p => p.Sequence).ThenBy(static p => p.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public Task<bool> HasConfirmationRecordAsync(Guid invoiceId, CancellationToken cancellationToken)
+        => _context.Set<Payment>().AsNoTracking().AnyAsync(p => p.InvoiceId == invoiceId && p.RecordedAtConfirmation, cancellationToken);
 }
 
 /// <summary>Reads and changes balances through the application's context.</summary>

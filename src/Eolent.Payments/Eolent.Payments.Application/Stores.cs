@@ -45,6 +45,9 @@ public interface IPaymentStore
 
     /// <summary>The records that point at any of the given records (their refunds and reversals), ordered by sequence.</summary>
     Task<IReadOnlyList<Payment>> ListPointingAtAsync(IReadOnlyCollection<Guid> originalIds, CancellationToken cancellationToken);
+
+    /// <summary>Whether the invoice already has its record made at confirmation (PRD P7), reversed or not.</summary>
+    Task<bool> HasConfirmationRecordAsync(Guid invoiceId, CancellationToken cancellationToken);
 }
 
 /// <summary>The position after which the next page of balances starts: the invoice of the last balance.</summary>

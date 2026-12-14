@@ -30,6 +30,12 @@ public sealed class Payment : ITenantScoped
     /// <summary>For a refund or a reversal, the record it points at.</summary>
     public Guid? OriginalPaymentId { get; init; }
 
+    /// <summary>
+    /// For a refund or a reversal, its place among the records that point at the same original: 1 for the first, 2 for the next. A payment has none. The database holds it unique per original, so two requests that
+    /// arrive at the same time and both read the same records cannot both be saved: the second one loses (PRD X1).
+    /// </summary>
+    public int? Sequence { get; init; }
+
     /// <summary>See <see cref="PaymentMethods"/>.</summary>
     public string Method { get; init; } = string.Empty;
 

@@ -10,6 +10,7 @@ using Eolent.Kernel.Identifiers;
 using Eolent.Kernel.Persistence;
 using Eolent.Kernel.Settings;
 using Eolent.Payments.Application;
+using Eolent.Payments.Contracts;
 using Eolent.Payments.Domain;
 
 namespace Eolent.Payments.Tests;
@@ -34,6 +35,28 @@ public sealed class PaymentServiceTests
         public Task<int> CountAsync(PaymentFilter filter, CancellationToken cancellationToken) => Task.FromResult(Rows.Count);
 
         public void Add(Payment payment) => Rows.Add(payment);
+
+        public Task<IReadOnlyList<Payment>> ListPointingAtAsync(IReadOnlyCollection<Guid> originalIds, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<Payment>>([.. Rows.Where(r => r.OriginalPaymentId is { } o && originalIds.Contains(o)).OrderBy(static r => r.Sequence)]);
+    }
+
+    internal sealed class Balances : IPaymentBalanceStore
+    {
+        public List<PaymentBalance> Rows { get; } = [];
+
+        public Task<PaymentBalance?> FindForUpdateAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult(Rows.SingleOrDefault(r => r.InvoiceId == invoiceId));
+
+        public Task<PaymentBalance?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => FindForUpdateAsync(invoiceId, cancellationToken);
+
+        public Task<IReadOnlyList<PaymentBalance>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<PaymentBalance>>([.. Rows.Where(r => invoiceIds.Contains(r.InvoiceId))]);
+
+        public Task<BalancePage> ListAsync(int limit, BalancePosition? after, bool descending, BalanceFilter filter, CancellationToken cancellationToken)
+            => Task.FromResult(new BalancePage([.. Rows.Take(limit)], Rows.Count > limit));
+
+        public Task<int> CountAsync(BalanceFilter filter, CancellationToken cancellationToken) => Task.FromResult(Rows.Count);
+
+        public void Add(PaymentBalance balance) => Rows.Add(balance);
     }
 
     private sealed class Invoices : IInvoiceLookup
@@ -89,8 +112,15 @@ public sealed class PaymentServiceTests
     {
         public int Commits { get; private set; }
 
+        public Exception? Fail { get; set; }
+
         public Task CommitAsync(CancellationToken cancellationToken)
         {
+            if (Fail is not null)
+            {
+                return Task.FromException(Fail);
+            }
+
             Commits++;
             return Task.CompletedTask;
         }
@@ -110,6 +140,8 @@ public sealed class PaymentServiceTests
     {
         public Payments Store { get; } = new();
 
+        public Balances Balances { get; } = new();
+
         public Invoices Invoices { get; } = new();
 
         public Sellers Sellers { get; } = new();
@@ -126,11 +158,11 @@ public sealed class PaymentServiceTests
             Sellers.Rows[OtherSeller] = new SellerInfo(OtherSeller, "CZK", false);
         }
 
-        public PaymentService Service => new(Store, Invoices, Sellers, Settings, Unit, new Ids(), Time, new AmbientCaller());
+        public PaymentService Service => new(Store, Balances, Invoices, Sellers, Settings, Unit, new Ids(), Time, new AmbientCaller());
 
-        public InvoiceInfo AddInvoice(Guid? id = null, Guid? seller = null, string currency = "CZK", string accounting = "CZK", decimal rate = 1m)
+        public InvoiceInfo AddInvoice(Guid? id = null, Guid? seller = null, string currency = "CZK", string accounting = "CZK", decimal rate = 1m, decimal grandTotal = 121m)
         {
-            var invoice = new InvoiceInfo(id ?? Guid.NewGuid(), "20260001", seller ?? Seller, Guid.NewGuid(), currency, accounting, new DateOnly(2026, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 15), false, rate, 100m, 121m, 100m * rate, 121m * rate, [], "{}", "bankTransfer", false);
+            var invoice = new InvoiceInfo(id ?? Guid.NewGuid(), "20260001", seller ?? Seller, Guid.NewGuid(), currency, accounting, new DateOnly(2026, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 15), false, rate, 100m, grandTotal, 100m * rate, grandTotal * rate, [], "{}", "bankTransfer", false);
             Invoices.Rows[invoice.Id] = invoice;
             return invoice;
         }
@@ -413,8 +445,9 @@ public sealed class PaymentServiceTests
         Assert.Equal("Payments.DefaultChannel.", PaymentsSettings.DefaultChannelPrefix);
     }
 
-    // Only the first sentence of P2 (a record is never changed) is in this slice; the reversal is not, so the test carries no tag.
+    // The first sentence of P2: a record is never changed.
     [Fact]
+    [Trait("requirement", "P2")]
     public async Task A_recorded_payment_has_no_public_setter_so_it_cannot_be_changed()
     {
         var fixture = new Fixture();
@@ -425,4 +458,324 @@ public sealed class PaymentServiceTests
         await Assert.ThrowsAsync<EolentException>(() => fixture.Service.GetRequiredAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
+    private static async Task<Payment> PaidAsync(Fixture fixture, decimal amount = 100m, Guid? invoice = null, string method = PaymentMethods.Cash)
+        => await fixture.Service.RecordAsync(new RecordPayment(Seller, method, Now, amount, "CZK", invoice, LocationCode: "shop-1", RegisterCode: "reg-2", ReceiptNumber: "r-3"), CancellationToken.None);
+
+    private static RefundPayment Refund(decimal amount, string method = PaymentMethods.BankTransfer, DateTimeOffset? paidAt = null, string? channel = null)
+        => new(method, paidAt ?? Now.AddMinutes(1), amount, channel);
+
+    private static ReversePayment Reverse(string? note = null) => new(Now.AddMinutes(2), note);
+
+    private static async Task<EolentValidationException> RefusedAsync(Task call)
+    {
+        var error = await Assert.ThrowsAsync<EolentValidationException>(() => call);
+        Assert.NotEmpty(error.Items);
+        return error;
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task A_refund_has_its_own_method_channel_and_time_and_takes_the_currency_invoice_and_seller_of_the_payment()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var payment = await PaidAsync(fixture, 100m, invoice.Id);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(30.50m, channel: "remote") with { Note = "  sorry " }, CancellationToken.None);
+
+        Assert.Equal((PaymentKinds.Refund, payment.Id, 1, -30.50m, -30.50m), (refund.Kind, refund.OriginalPaymentId, refund.Sequence, refund.Amount, refund.AccountingAmount));
+        Assert.Equal(("bankTransfer", "remote", Now.AddMinutes(1)), (refund.Method, refund.Channel, refund.PaidAt));
+        Assert.Equal((Seller, invoice.Id, "20260001", "CZK", "CZK"), (refund.SellerId, refund.InvoiceId, refund.InvoiceNumber, refund.Currency, refund.AccountingCurrency));
+        Assert.Equal(("sorry", false), (refund.Note, refund.RecordedAtConfirmation));
+        Assert.Null(refund.LocationCode);
+        Assert.Equal(2, fixture.Store.Rows.Count);
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task A_refund_without_a_channel_gets_the_default_of_its_method_and_a_method_without_one_is_refused()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        Assert.Equal("remote", (await fixture.Service.RefundAsync(payment.Id, Refund(1m), CancellationToken.None)).Channel);
+        var error = await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(1m, PaymentMethods.Card), CancellationToken.None));
+        Assert.Contains(error.Items, static i => i.Code == PaymentErrors.ChannelRequired);
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task A_refund_gives_back_at_most_the_payment_minus_its_refunds_that_are_not_reversed()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture, 100m);
+        await fixture.Service.RefundAsync(payment.Id, Refund(60m), CancellationToken.None);
+        var over = await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(40.01m), CancellationToken.None));
+        var item = Assert.Single(over.Items);
+        Assert.Equal((PaymentErrors.RefundExceedsPayment, "/amount"), (item.Code, item.BodyPath));
+        Assert.Equal(40m, item.Arguments!["refundable"]);
+
+        var second = await fixture.Service.RefundAsync(payment.Id, Refund(40m), CancellationToken.None);
+        Assert.Equal(2, second.Sequence);
+        await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(0.01m), CancellationToken.None));
+
+        // A refund that was reversed no longer counts: its amount can be given back again.
+        var first = fixture.Store.Rows.Single(r => r.Kind == PaymentKinds.Refund && r.Amount == -60m);
+        await fixture.Service.ReverseAsync(first.Id, Reverse(), CancellationToken.None);
+        var again = await fixture.Service.RefundAsync(payment.Id, Refund(60m), CancellationToken.None);
+        Assert.Equal(3, again.Sequence);
+        await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(0.01m), CancellationToken.None));
+    }
+
+    [Theory]
+    [Trait("requirement", "P3")]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(1.001)]
+    public async Task The_amount_of_a_refund_is_positive_with_at_most_two_decimals(double amount)
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var error = await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund((decimal)amount), CancellationToken.None));
+        Assert.Contains(error.Items, static i => i.BodyPath == "/amount");
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task A_reversed_payment_cannot_be_refunded_and_a_refund_or_a_reversal_is_not_refunded()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(10m), CancellationToken.None);
+        Assert.Equal(PaymentErrors.RefundOfNonPayment, Assert.Single((await RefusedAsync(fixture.Service.RefundAsync(refund.Id, Refund(1m), CancellationToken.None))).Items).Code);
+        var reversalOfRefund = await fixture.Service.ReverseAsync(refund.Id, Reverse(), CancellationToken.None);
+        Assert.Equal(PaymentErrors.RefundOfNonPayment, Assert.Single((await RefusedAsync(fixture.Service.RefundAsync(reversalOfRefund.Id, Refund(1m), CancellationToken.None))).Items).Code);
+
+        await fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None);
+        Assert.Equal(PaymentErrors.PaymentReversed, Assert.Single((await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(1m), CancellationToken.None))).Items).Code);
+        await Assert.ThrowsAsync<EolentException>(() => fixture.Service.RefundAsync(Guid.NewGuid(), Refund(1m), CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task The_accounting_amount_of_a_refund_follows_the_rate_of_the_invoice_or_the_part_of_the_payment_it_gives_back()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(currency: "EUR", rate: 24.5m, grandTotal: 100m);
+        var onInvoice = await fixture.Service.RecordAsync(new RecordPayment(Seller, PaymentMethods.Cash, Now, 100m, "EUR", invoice.Id), CancellationToken.None);
+        Assert.Equal(-0.25m, (await fixture.Service.RefundAsync(onInvoice.Id, Refund(0.01m), CancellationToken.None)).AccountingAmount);
+
+        var free = await fixture.Service.RecordAsync(new RecordPayment(Seller, PaymentMethods.Cash, Now, 200m, "EUR", AccountingAmount: 5000m), CancellationToken.None);
+        Assert.Equal(-1250m, (await fixture.Service.RefundAsync(free.Id, Refund(50m), CancellationToken.None)).AccountingAmount);
+    }
+
+    [Fact]
+    [Trait("requirement", "P3")]
+    public async Task The_paid_at_of_a_refund_is_never_more_than_five_minutes_ahead()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var error = await RefusedAsync(fixture.Service.RefundAsync(payment.Id, Refund(1m, paidAt: Now.AddMinutes(6)), CancellationToken.None));
+        Assert.Contains(error.Items, static i => i.Code == PaymentErrors.PaidAtInFuture);
+        await fixture.Service.RefundAsync(payment.Id, Refund(1m, paidAt: Now.AddMinutes(4)), CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task A_reversal_has_the_full_amount_with_the_sign_flipped_and_takes_the_method_channel_location_and_register_of_the_original()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture, 100m);
+        var reversal = await fixture.Service.ReverseAsync(payment.Id, Reverse("typo"), CancellationToken.None);
+
+        Assert.Equal((PaymentKinds.Reversal, payment.Id, 1, -100m, -100m), (reversal.Kind, reversal.OriginalPaymentId, reversal.Sequence, reversal.Amount, reversal.AccountingAmount));
+        Assert.Equal(("cash", "inPerson", "shop-1", "reg-2", Now.AddMinutes(2)), (reversal.Method, reversal.Channel, reversal.LocationCode, reversal.RegisterCode, reversal.PaidAt));
+        Assert.Equal((Seller, "CZK", "typo", false), (reversal.SellerId, reversal.Currency, reversal.Note, reversal.RecordedAtConfirmation));
+        Assert.Null(reversal.ReceiptNumber);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task The_reversal_of_a_refund_adds_what_the_refund_took()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture, 100m);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(30m, PaymentMethods.Card, channel: "remote"), CancellationToken.None);
+        var reversal = await fixture.Service.ReverseAsync(refund.Id, Reverse(), CancellationToken.None);
+        Assert.Equal((30m, 30m, refund.Id, "card", "remote"), (reversal.Amount, reversal.AccountingAmount, reversal.OriginalPaymentId, reversal.Method, reversal.Channel));
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task A_reversal_is_not_reversed_and_a_record_is_reversed_at_most_once()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var reversal = await fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None);
+        Assert.Equal(PaymentErrors.ReversalOfReversal, Assert.Single((await RefusedAsync(fixture.Service.ReverseAsync(reversal.Id, Reverse(), CancellationToken.None))).Items).Code);
+        Assert.Equal(PaymentErrors.AlreadyReversed, Assert.Single((await RefusedAsync(fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None))).Items).Code);
+        await Assert.ThrowsAsync<EolentException>(() => fixture.Service.ReverseAsync(Guid.NewGuid(), Reverse(), CancellationToken.None));
+        Assert.Equal(2, fixture.Store.Rows.Count);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task A_payment_with_refunds_that_are_not_reversed_cannot_be_reversed_until_they_are()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var first = await fixture.Service.RefundAsync(payment.Id, Refund(10m), CancellationToken.None);
+        var second = await fixture.Service.RefundAsync(payment.Id, Refund(20m), CancellationToken.None);
+        Assert.Equal(PaymentErrors.HasRefunds, Assert.Single((await RefusedAsync(fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None))).Items).Code);
+        await fixture.Service.ReverseAsync(first.Id, Reverse(), CancellationToken.None);
+        await RefusedAsync(fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None));
+        await fixture.Service.ReverseAsync(second.Id, Reverse(), CancellationToken.None);
+        Assert.Equal(-100m, (await fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None)).Amount);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    public async Task A_reversal_needs_its_paid_at_and_it_is_never_more_than_five_minutes_ahead()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        Assert.Contains((await RefusedAsync(fixture.Service.ReverseAsync(payment.Id, new ReversePayment(null), CancellationToken.None))).Items, static i => i.BodyPath == "/paidAt");
+        Assert.Contains((await RefusedAsync(fixture.Service.ReverseAsync(payment.Id, new ReversePayment(Now.AddMinutes(6)), CancellationToken.None))).Items, static i => i.Code == PaymentErrors.PaidAtInFuture);
+    }
+
+    [Fact]
+    [Trait("requirement", "P2")]
+    [Trait("requirement", "X1")]
+    public async Task A_record_that_lost_the_race_for_its_place_is_a_concurrency_conflict_so_that_the_caller_repeats_it()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        fixture.Unit.Fail = new UniqueViolationException();
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => fixture.Service.RefundAsync(payment.Id, Refund(1m), CancellationToken.None));
+
+        // The fake store keeps what was added before the failed commit, so the reversal runs on a fixture of its own.
+        var other = new Fixture();
+        var second = await PaidAsync(other);
+        other.Unit.Fail = new UniqueViolationException();
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => other.Service.ReverseAsync(second.Id, Reverse(), CancellationToken.None));
+    }
+
+    [Theory]
+    [Trait("requirement", "P5")]
+    [InlineData("0", "0", "paid")]
+    [InlineData("100", "0", "unpaid")]
+    [InlineData("100", "0.01", "partlyPaid")]
+    [InlineData("100", "99.99", "partlyPaid")]
+    [InlineData("100", "100", "paid")]
+    [InlineData("100", "100.01", "overpaid")]
+    [InlineData("0", "5", "overpaid")]
+    public void The_state_is_unpaid_partly_paid_paid_or_overpaid_by_the_sum_against_the_grand_total_and_a_total_of_zero_is_paid(string total, string sum, string expected)
+        => Assert.Equal(expected, BalanceStates.For(decimal.Parse(total, System.Globalization.CultureInfo.InvariantCulture), decimal.Parse(sum, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Fact]
+    [Trait("requirement", "P4")]
+    [Trait("requirement", "P6")]
+    [Trait("requirement", "B1")]
+    public async Task The_first_record_of_an_invoice_opens_its_balance_at_version_one_and_every_record_adds_one_also_when_the_state_stays()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        Assert.Empty(fixture.Balances.Rows);
+        await Assert.ThrowsAsync<EolentException>(() => fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None));
+
+        await PaidAsync(fixture, 30m, invoice.Id);
+        var balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((100m, 30m, 70m, "partlyPaid", 1L), (balance.GrandTotal, balance.PaidAmount, balance.Outstanding, balance.State, balance.Version));
+
+        await PaidAsync(fixture, 10m, invoice.Id);
+        balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((40m, "partlyPaid", 2L), (balance.PaidAmount, balance.State, balance.Version));
+
+        await PaidAsync(fixture, 60m, invoice.Id);
+        Assert.Equal((100m, "paid", 3L, 0m), ((await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None)).PaidAmount, (await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None)).State, (await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None)).Version, (await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None)).Outstanding));
+
+        // P4: an invoice may be overpaid.
+        await PaidAsync(fixture, 5m, invoice.Id);
+        balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((105m, "overpaid", 4L, 0m), (balance.PaidAmount, balance.State, balance.Version, balance.Outstanding));
+        Assert.Single(fixture.Balances.Rows);
+    }
+
+    [Fact]
+    [Trait("requirement", "P5")]
+    [Trait("requirement", "B1")]
+    public async Task Refunds_and_reversals_move_the_balance_in_any_direction_and_the_version_only_up()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var payment = await PaidAsync(fixture, 100m, invoice.Id);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(40m), CancellationToken.None);
+        var balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((60m, 40m, "partlyPaid", 2L), (balance.PaidAmount, balance.Outstanding, balance.State, balance.Version));
+
+        await fixture.Service.ReverseAsync(refund.Id, Reverse(), CancellationToken.None);
+        balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((100m, "paid", 3L), (balance.PaidAmount, balance.State, balance.Version));
+
+        await fixture.Service.ReverseAsync(payment.Id, Reverse(), CancellationToken.None);
+        balance = await fixture.Service.GetBalanceRequiredAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((0m, 100m, "unpaid", 4L), (balance.PaidAmount, balance.Outstanding, balance.State, balance.Version));
+    }
+
+    [Fact]
+    [Trait("requirement", "P6")]
+    public async Task A_payment_without_an_invoice_has_no_balance()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        await fixture.Service.RefundAsync(payment.Id, Refund(1m), CancellationToken.None);
+        Assert.Empty(fixture.Balances.Rows);
+    }
+
+    [Fact]
+    [Trait("requirement", "A1")]
+    public async Task A_record_is_read_with_the_refunds_and_the_reversal_that_point_at_it()
+    {
+        var fixture = new Fixture();
+        var payment = await PaidAsync(fixture);
+        var first = await fixture.Service.RefundAsync(payment.Id, Refund(10m), CancellationToken.None);
+        var second = await fixture.Service.RefundAsync(payment.Id, Refund(20m), CancellationToken.None);
+        var reversal = await fixture.Service.ReverseAsync(first.Id, Reverse(), CancellationToken.None);
+
+        var detail = await fixture.Service.GetDetailAsync(payment.Id, CancellationToken.None);
+        Assert.Equal([first.Id, second.Id], detail.Refunds.Select(static r => r.Id));
+        Assert.Null(detail.Reversal);
+        var refundDetail = await fixture.Service.GetDetailAsync(first.Id, CancellationToken.None);
+        Assert.Equal(reversal.Id, refundDetail.Reversal?.Id);
+        Assert.Empty(refundDetail.Refunds);
+    }
+
+    [Fact]
+    [Trait("requirement", "K1")]
+    public async Task The_contracts_hand_out_a_record_the_records_of_an_invoice_and_the_balance_of_one_or_many_invoices()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 100m);
+        var other = fixture.AddInvoice(grandTotal: 50m);
+        var payment = await PaidAsync(fixture, 100m, invoice.Id);
+        var refund = await fixture.Service.RefundAsync(payment.Id, Refund(10m), CancellationToken.None);
+        var lookups = new PaymentLookups(fixture.Store, fixture.Balances);
+
+        var info = await lookups.GetAsync(refund.Id, CancellationToken.None);
+        Assert.Equal((refund.Id, "refund", payment.Id, -10m, invoice.Id), (info!.Id, info.Kind, info.OriginalPaymentId, info.Amount, info.InvoiceId));
+        Assert.Null(await lookups.GetAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal([payment.Id, refund.Id], (await lookups.ListByInvoiceAsync(invoice.Id, CancellationToken.None)).Select(static p => p.Id));
+
+        IPaymentBalanceLookup balances = lookups;
+        var one = await balances.GetAsync(invoice.Id, CancellationToken.None);
+        Assert.Equal((90m, 10m, "partlyPaid", 2L), (one!.PaidAmount, one.Outstanding, one.State, one.Version));
+        Assert.Null(await balances.GetAsync(other.Id, CancellationToken.None));
+        Assert.Equal([invoice.Id], (await balances.GetManyAsync([invoice.Id, other.Id], CancellationToken.None)).Select(static b => b.InvoiceId));
+    }
+
+    [Fact]
+    public void The_states_of_the_contracts_are_those_of_the_domain()
+    {
+        Assert.Equal(
+            [BalanceStates.Unpaid, BalanceStates.PartlyPaid, BalanceStates.Paid, BalanceStates.Overpaid],
+            [PaymentBalanceStates.Unpaid, PaymentBalanceStates.PartlyPaid, PaymentBalanceStates.Paid, PaymentBalanceStates.Overpaid]);
+    }
 }

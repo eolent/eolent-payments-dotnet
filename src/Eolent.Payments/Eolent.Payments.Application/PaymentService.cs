@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Invoicing.Contracts;
@@ -12,13 +14,26 @@ using Eolent.Payments.Domain;
 
 namespace Eolent.Payments.Application;
 
-/// <summary>The use cases of payments: record one (PRD R1 to R3, P1, H1), list and read them (A1).</summary>
+/// <summary>A record with the refunds and the reversal that point at it (PRD A1).</summary>
+/// <param name="Payment">The record.</param>
+/// <param name="Refunds">The refunds of it, in the order they were made; empty for a record that cannot be refunded.</param>
+/// <param name="Reversal">The reversal of it, or null.</param>
+public sealed record PaymentDetail(Payment Payment, IReadOnlyList<Payment> Refunds, Payment? Reversal);
+
+/// <summary>What changed in a balance with one record (the seam of <see cref="PaymentService"/>).</summary>
+/// <param name="Balance">The balance after the change.</param>
+/// <param name="PreviousState">The state before, or null when the record opened the balance.</param>
+/// <param name="Record">The record that moved the balance.</param>
+public sealed record BalanceChange(PaymentBalance Balance, string? PreviousState, Payment Record);
+
+/// <summary>The use cases of payments: record one (PRD R1 to R3, P1, H1), refund (P3) and reverse (P2) one, keep the balance of an invoice (P4 to P6), list and read them (A1, B3).</summary>
 public sealed class PaymentService
 {
     /// <summary>How far in the future <c>paidAt</c> may be (PRD R2).</summary>
     public static readonly TimeSpan FutureTolerance = TimeSpan.FromMinutes(5);
 
     private readonly IPaymentStore _store;
+    private readonly IPaymentBalanceStore _balances;
     private readonly IInvoiceLookup _invoices;
     private readonly ISellerLookup _sellers;
     private readonly ISettings _settings;
@@ -28,9 +43,10 @@ public sealed class PaymentService
     private readonly ICallerAccessor _caller;
 
     /// <summary>Creates the service.</summary>
-    public PaymentService(IPaymentStore store, IInvoiceLookup invoices, ISellerLookup sellers, ISettings settings, IUnitOfWork unit, IIdGenerator ids, TimeProvider time, ICallerAccessor caller)
+    public PaymentService(IPaymentStore store, IPaymentBalanceStore balances, IInvoiceLookup invoices, ISellerLookup sellers, ISettings settings, IUnitOfWork unit, IIdGenerator ids, TimeProvider time, ICallerAccessor caller)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(balances);
         ArgumentNullException.ThrowIfNull(invoices);
         ArgumentNullException.ThrowIfNull(sellers);
         ArgumentNullException.ThrowIfNull(settings);
@@ -39,6 +55,7 @@ public sealed class PaymentService
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(caller);
         _store = store;
+        _balances = balances;
         _invoices = invoices;
         _sellers = sellers;
         _settings = settings;
@@ -68,6 +85,7 @@ public sealed class PaymentService
         var currency = request.Currency!;
         var sellerId = request.SellerId!.Value;
         string? invoiceNumber = null;
+        InvoiceInfo? invoiceInfo = null;
         decimal accountingAmount;
         string accountingCurrency;
 
@@ -85,6 +103,7 @@ public sealed class PaymentService
                 throw Refuse(PaymentErrors.CurrencyMismatch, "currency");
             }
 
+            invoiceInfo = invoice;
             invoiceNumber = invoice.DocumentNumber;
             accountingCurrency = invoice.AccountingCurrency;
             accountingAmount = Payment.AccountingAmountFor(amount, invoice.ConversionRate);
@@ -128,8 +147,223 @@ public sealed class PaymentService
             RecordedAt = now,
         };
         _store.Add(payment);
-        await _unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await ApplyToBalanceAsync(payment, invoiceInfo, now, cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
         return payment;
+    }
+
+    /// <summary>
+    /// Gives back part or all of a payment (PRD P3): at most the payment's amount minus its refunds that are not reversed. The refund has its own method, channel and <c>paidAt</c>, and the payment's currency, invoice and seller.
+    /// The record is saved with the next sequence of the payment, which the database holds unique, so that two refunds made at the same time cannot together give back more than was paid (X1).
+    /// </summary>
+    public async Task<Payment> RefundAsync(Guid paymentId, RefundPayment request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        new RefundPaymentValidator().Validate(request).ThrowIfInvalid();
+        var now = Truncate(_time.GetUtcNow());
+        var paidAt = Truncate(request.PaidAt!.Value.ToUniversalTime());
+        if (paidAt > now + FutureTolerance)
+        {
+            throw Refuse(PaymentErrors.PaidAtInFuture, "paidAt");
+        }
+
+        var original = await GetRequiredAsync(paymentId, cancellationToken).ConfigureAwait(false);
+        if (original.Kind != PaymentKinds.Payment)
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.RefundOfNonPayment, null, "paymentId")]);
+        }
+
+        var followUps = await _store.ListPointingAtAsync([original.Id], cancellationToken).ConfigureAwait(false);
+        if (followUps.Any(static r => r.Kind == PaymentKinds.Reversal))
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.PaymentReversed, null, "paymentId")]);
+        }
+
+        var live = await LiveRefundsAsync(followUps, cancellationToken).ConfigureAwait(false);
+        var refundable = original.Amount + live.Sum(static r => r.Amount);
+        var amount = request.Amount!.Value;
+        if (amount > refundable)
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.RefundExceedsPayment, "/amount", null, new Dictionary<string, object?> { ["refundable"] = refundable })]);
+        }
+
+        InvoiceInfo? invoice = null;
+        decimal accountingAmount;
+        if (original.InvoiceId is { } invoiceId)
+        {
+            invoice = await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (invoice is not null)
+        {
+            accountingAmount = -Payment.AccountingAmountFor(amount, invoice.ConversionRate);
+        }
+        else if (string.Equals(original.Currency, original.AccountingCurrency, StringComparison.Ordinal))
+        {
+            accountingAmount = -amount;
+        }
+        else
+        {
+            // No invoice and a foreign currency: the part of the payment's accounting amount that this refund is a part of the payment.
+            accountingAmount = -MoneyRules.Round(original.AccountingAmount * amount / original.Amount);
+        }
+
+        var method = request.Method!;
+        var refund = new Payment
+        {
+            Id = _ids.NewId(),
+            SellerId = original.SellerId,
+            InvoiceId = original.InvoiceId,
+            InvoiceNumber = original.InvoiceNumber,
+            Kind = PaymentKinds.Refund,
+            OriginalPaymentId = original.Id,
+            Sequence = followUps.Count + 1,
+            Method = method,
+            Channel = request.Channel ?? await DefaultChannelAsync(method, cancellationToken).ConfigureAwait(false) ?? throw Refuse(PaymentErrors.ChannelRequired, "channel"),
+            PaidAt = paidAt,
+            Amount = -amount,
+            Currency = original.Currency,
+            AccountingAmount = accountingAmount,
+            AccountingCurrency = original.AccountingCurrency,
+            LocationCode = Blank(request.LocationCode),
+            RegisterCode = Blank(request.RegisterCode),
+            ReceiptNumber = Blank(request.ReceiptNumber),
+            Note = Blank(request.Note),
+            RecordedAtConfirmation = false,
+            RecordedBy = _caller.Current?.Id,
+            RecordedAt = now,
+        };
+        _store.Add(refund);
+        await ApplyToBalanceAsync(refund, invoice, now, cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
+        return refund;
+    }
+
+    /// <summary>
+    /// Cancels a record made by mistake with a reversal of its full amount (PRD P2). The reversal takes the original's method, channel, location and register and has its own <c>paidAt</c>. It targets a payment or a refund, never a
+    /// reversal; a record is reversed at most once (the database holds it unique); a payment whose refunds are not all reversed cannot be reversed.
+    /// </summary>
+    public async Task<Payment> ReverseAsync(Guid paymentId, ReversePayment request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        new ReversePaymentValidator().Validate(request).ThrowIfInvalid();
+        var now = Truncate(_time.GetUtcNow());
+        var paidAt = Truncate(request.PaidAt!.Value.ToUniversalTime());
+        if (paidAt > now + FutureTolerance)
+        {
+            throw Refuse(PaymentErrors.PaidAtInFuture, "paidAt");
+        }
+
+        var original = await GetRequiredAsync(paymentId, cancellationToken).ConfigureAwait(false);
+        if (original.Kind == PaymentKinds.Reversal)
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.ReversalOfReversal, null, "paymentId")]);
+        }
+
+        var followUps = await _store.ListPointingAtAsync([original.Id], cancellationToken).ConfigureAwait(false);
+        if (followUps.Any(static r => r.Kind == PaymentKinds.Reversal))
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.AlreadyReversed, null, "paymentId")]);
+        }
+
+        if ((await LiveRefundsAsync(followUps, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            throw new EolentValidationException([new ValidationItem(PaymentErrors.HasRefunds, null, "paymentId")]);
+        }
+
+        var reversal = new Payment
+        {
+            Id = _ids.NewId(),
+            SellerId = original.SellerId,
+            InvoiceId = original.InvoiceId,
+            InvoiceNumber = original.InvoiceNumber,
+            Kind = PaymentKinds.Reversal,
+            OriginalPaymentId = original.Id,
+            Sequence = followUps.Count + 1,
+            Method = original.Method,
+            Channel = original.Channel,
+            PaidAt = paidAt,
+            Amount = -original.Amount,
+            Currency = original.Currency,
+            AccountingAmount = -original.AccountingAmount,
+            AccountingCurrency = original.AccountingCurrency,
+            LocationCode = original.LocationCode,
+            RegisterCode = original.RegisterCode,
+            Note = Blank(request.Note),
+            RecordedAtConfirmation = false,
+            RecordedBy = _caller.Current?.Id,
+            RecordedAt = now,
+        };
+        _store.Add(reversal);
+        await ApplyToBalanceAsync(reversal, null, now, cancellationToken).ConfigureAwait(false);
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
+        return reversal;
+    }
+
+    // The refunds among the records that point at a payment, less those that a reversal cancelled.
+    private async Task<IReadOnlyList<Payment>> LiveRefundsAsync(IReadOnlyList<Payment> followUps, CancellationToken cancellationToken)
+    {
+        var refunds = followUps.Where(static r => r.Kind == PaymentKinds.Refund).ToList();
+        if (refunds.Count == 0)
+        {
+            return refunds;
+        }
+
+        var reversals = await _store.ListPointingAtAsync([.. refunds.Select(static r => r.Id)], cancellationToken).ConfigureAwait(false);
+        var reversed = reversals.Where(static r => r.Kind == PaymentKinds.Reversal).Select(static r => r.OriginalPaymentId).ToHashSet();
+        return [.. refunds.Where(r => !reversed.Contains(r.Id))];
+    }
+
+    /// <summary>
+    /// Moves the balance of the record's invoice by its signed amount (PRD P4 to P6, B1), in the unit of work of the record. The first record of an invoice opens the balance at version 1; every later one adds one to the version.
+    /// The balance is saved against the version it was read at, so records of one invoice that arrive together cannot both apply to the same version (X1).
+    /// </summary>
+    private async Task ApplyToBalanceAsync(Payment record, InvoiceInfo? invoice, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (record.InvoiceId is not { } invoiceId)
+        {
+            return;
+        }
+
+        var balance = await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+        string? previous = null;
+        if (balance is null)
+        {
+            invoice ??= await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false) ?? throw Refuse(PaymentErrors.InvoiceNotConfirmed, "invoiceId");
+            balance = PaymentBalance.Open(invoiceId, record.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, record.Amount, now);
+            _balances.Add(balance);
+        }
+        else
+        {
+            previous = balance.State;
+            balance.Apply(record.Amount, now);
+        }
+
+        await AfterBalanceChangedAsync(new BalanceChange(balance, previous, record), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The seam where a balance has changed and nothing is saved yet. The events <c>payments.invoice.balance-changed</c> and <c>.paid</c> (B1), the event of the record (P8) and the call that tells Invoicing the paid state (B2)
+    /// belong here, in the same unit of work as the record and the balance. Nothing is published yet.
+    /// </summary>
+    private static Task AfterBalanceChangedAsync(BalanceChange change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
+    // A record whose position among the records of its original, or whose balance, was taken by a request that committed first is a lost race, like a stale version (X1): the caller repeats it from a fresh read.
+    private async Task CommitAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (UniqueViolationException e)
+        {
+            throw new ConcurrencyConflictException("The record or its balance was taken by a concurrent request.", e);
+        }
     }
 
     /// <summary>
@@ -146,6 +380,32 @@ public sealed class PaymentService
     /// <summary>One payment; <see cref="EolentException.NotFound"/> when there is none.</summary>
     public async Task<Payment> GetRequiredAsync(Guid id, CancellationToken cancellationToken)
         => await _store.GetAsync(id, cancellationToken).ConfigureAwait(false) ?? throw EolentException.NotFound();
+
+    /// <summary>One record with the refunds and the reversal that point at it (PRD A1); <see cref="EolentException.NotFound"/> when there is none.</summary>
+    public async Task<PaymentDetail> GetDetailAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var payment = await GetRequiredAsync(id, cancellationToken).ConfigureAwait(false);
+        var followUps = await _store.ListPointingAtAsync([id], cancellationToken).ConfigureAwait(false);
+        return new PaymentDetail(payment, [.. followUps.Where(static r => r.Kind == PaymentKinds.Refund)], followUps.FirstOrDefault(static r => r.Kind == PaymentKinds.Reversal));
+    }
+
+    /// <summary>The balance of an invoice (PRD B3); <see cref="EolentException.NotFound"/> when it has none, which is an invoice that has no record yet (P6).</summary>
+    public async Task<PaymentBalance> GetBalanceRequiredAsync(Guid invoiceId, CancellationToken cancellationToken)
+        => await _balances.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false) ?? throw EolentException.NotFound();
+
+    /// <summary>A page of balances (PRD section 9).</summary>
+    public Task<BalancePage> ListBalancesAsync(int limit, BalancePosition? after, bool descending, BalanceFilter filter, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return _balances.ListAsync(limit, after, descending, filter, cancellationToken);
+    }
+
+    /// <summary>How many balances match.</summary>
+    public Task<int> CountBalancesAsync(BalanceFilter filter, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return _balances.CountAsync(filter, cancellationToken);
+    }
 
     /// <summary>A page of payments (PRD A1).</summary>
     public Task<PaymentPage> ListAsync(int limit, PaymentPosition? after, bool descending, PaymentFilter filter, CancellationToken cancellationToken)
@@ -193,4 +453,23 @@ public static class PaymentErrors
 
     /// <summary><c>paidAt</c> is more than five minutes in the future (R2).</summary>
     public const string PaidAtInFuture = "Payments.Payment.PaidAtInFuture";
+
+    /// <summary>Only a payment is refunded; a refund or a reversal is not (P3).</summary>
+    public const string RefundOfNonPayment = "Payments.Payment.RefundOfNonPayment";
+
+    /// <summary>A reversed payment cannot be refunded (P3).</summary>
+    public const string PaymentReversed = "Payments.Payment.PaymentReversed";
+
+    /// <summary>The amount is more than the payment minus its refunds that are not reversed (P3). The argument <c>refundable</c> is what is left.</summary>
+    public const string RefundExceedsPayment = "Payments.Payment.RefundExceedsPayment";
+
+    /// <summary>A reversal is not reversed (P2).</summary>
+    public const string ReversalOfReversal = "Payments.Payment.ReversalOfReversal";
+
+    /// <summary>A record is reversed at most once (P2).</summary>
+    public const string AlreadyReversed = "Payments.Payment.AlreadyReversed";
+
+    /// <summary>A payment that has refunds which are not reversed cannot be reversed (P2).</summary>
+    public const string HasRefunds = "Payments.Payment.HasRefunds";
 }
+

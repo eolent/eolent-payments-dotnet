@@ -32,6 +32,30 @@ public sealed record RecordPayment(
     string? ReceiptNumber = null,
     string? Note = null);
 
+/// <summary>What a client sends to refund a payment (PRD P3, section 9). The amount is positive; the record keeps it negative.</summary>
+/// <param name="Method">How the money is given back, see <see cref="PaymentMethods"/>; it may differ from the payment's.</param>
+/// <param name="PaidAt">When the money was given back, with any offset (R2).</param>
+/// <param name="Amount">The amount, greater than zero, with at most two decimals, and at most what the payment still holds.</param>
+/// <param name="Channel">Where the payer was; the default of the method when null (H1).</param>
+/// <param name="LocationCode">A free code for the shop.</param>
+/// <param name="RegisterCode">A free code for the cash register.</param>
+/// <param name="ReceiptNumber">A free code for the receipt.</param>
+/// <param name="Note">A free note.</param>
+public sealed record RefundPayment(
+    string? Method,
+    DateTimeOffset? PaidAt,
+    decimal? Amount,
+    string? Channel = null,
+    string? LocationCode = null,
+    string? RegisterCode = null,
+    string? ReceiptNumber = null,
+    string? Note = null);
+
+/// <summary>What a client sends to reverse a payment or a refund (PRD P2).</summary>
+/// <param name="PaidAt">The time of the correction, with any offset.</param>
+/// <param name="Note">A free note.</param>
+public sealed record ReversePayment(DateTimeOffset? PaidAt, string? Note = null);
+
 /// <summary>Currency codes shared by the validators.</summary>
 public static partial class PaymentRules
 {
@@ -66,6 +90,35 @@ public sealed class RecordPaymentValidator : AbstractValidator<RecordPayment>
         RuleFor(static p => p.LocationCode).MaximumLength(PaymentRules.MaxCodeLength);
         RuleFor(static p => p.RegisterCode).MaximumLength(PaymentRules.MaxCodeLength);
         RuleFor(static p => p.ReceiptNumber).MaximumLength(PaymentRules.MaxCodeLength);
+        RuleFor(static p => p.Note).MaximumLength(PaymentRules.MaxNoteLength);
+    }
+}
+
+/// <summary>The rules of a refund that need no other data (P3).</summary>
+public sealed class RefundPaymentValidator : AbstractValidator<RefundPayment>
+{
+    /// <summary>Creates the validator.</summary>
+    public RefundPaymentValidator()
+    {
+        RuleFor(static p => p.Method).Must(static m => PaymentMethods.IsValid(m)).WithMessage("not a payment method");
+        RuleFor(static p => p.PaidAt).NotNull();
+        RuleFor(static p => p.Amount).NotNull().GreaterThan(0m).LessThanOrEqualTo(MoneyRules.Max);
+        RuleFor(static p => p.Amount).Must(static a => a is null || MoneyRules.HasValidDecimals(a.Value)).WithMessage("an amount has at most two decimals");
+        RuleFor(static p => p.Channel).Must(static c => c is null || PaymentChannels.IsValid(c)).WithMessage("not a channel");
+        RuleFor(static p => p.LocationCode).MaximumLength(PaymentRules.MaxCodeLength);
+        RuleFor(static p => p.RegisterCode).MaximumLength(PaymentRules.MaxCodeLength);
+        RuleFor(static p => p.ReceiptNumber).MaximumLength(PaymentRules.MaxCodeLength);
+        RuleFor(static p => p.Note).MaximumLength(PaymentRules.MaxNoteLength);
+    }
+}
+
+/// <summary>The rules of a reversal that need no other data (P2).</summary>
+public sealed class ReversePaymentValidator : AbstractValidator<ReversePayment>
+{
+    /// <summary>Creates the validator.</summary>
+    public ReversePaymentValidator()
+    {
+        RuleFor(static p => p.PaidAt).NotNull();
         RuleFor(static p => p.Note).MaximumLength(PaymentRules.MaxNoteLength);
     }
 }

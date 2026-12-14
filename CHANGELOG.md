@@ -4,9 +4,13 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.9
+
+First release of the module. **Upgrade note, for an application that adds it:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.9` in `Directory.Packages.props`, add `Eolent.Payments`, register `new PaymentsModule()` next to `new InvoicingModule { AcceptsPaymentState = true }` (without that setting the paid state is not written to Invoicing, and the outbox delivers the write again until it is), and add the module's model to the application's context. **The module ships no migrations; add one in the application** for its tables and indexes, among them `payments_balance`, `Payment.Sequence` and the unique index `ux_payments_payment_confirmation`. Parties has a schema change of its own in this version (see its changelog). A confirmed invoice has a balance, unpaid, from its confirmation: a first record on it is version 2.
+
 ### Changed
 
-- **Built on the kernel, Invoicing and Parties `0.2.0-alpha.8`** (`<Version>`, `module.json`, the `invoicing` range and the three version properties). The payment of a seller without an invoice reads the seller through `ISellerLookup`, which first ships in Invoicing `0.2.0-alpha.8`.
+- **Built on the kernel, Invoicing and Parties `0.2.0-alpha.9`** (`<Version>`, `module.json`, the `invoicing` range and the three version properties). The payment of a seller without an invoice reads the seller through `ISellerLookup`, which first ships in Invoicing `0.2.0-alpha.8`; **the module needs Invoicing and Parties `0.2.0-alpha.9` or later** in the `0.2` minor.
 
 ### Added
 

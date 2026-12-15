@@ -43,22 +43,43 @@ public record PaymentResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-/// <summary>One payment record with the refunds and the reversal that point at it (PRD A1). The lists do not carry them.</summary>
-public sealed record PaymentDetailResponse : PaymentResponse
+/// <summary>
+/// One payment record with the refunds and the reversal that point at it (PRD A1). The lists do not carry them. The record's own fields are declared again in the primary constructor (and passed to the base), because the
+/// description of the response lists as <c>required</c> the parameters of the type's own constructor: a constructor that took only the record would leave every field of the record out of <c>required</c>.
+/// </summary>
+public sealed record PaymentDetailResponse(
+    Guid Id,
+    Guid SellerId,
+    Guid? InvoiceId,
+    string? InvoiceNumber,
+    string Kind,
+    Guid? OriginalPaymentId,
+    string Method,
+    string Channel,
+    DateTimeOffset PaidAt,
+    decimal Amount,
+    string Currency,
+    decimal AccountingAmount,
+    string AccountingCurrency,
+    string? LocationCode,
+    string? RegisterCode,
+    string? ReceiptNumber,
+    string? Note,
+    bool RecordedAtConfirmation,
+    Guid? RecordedBy,
+    DateTimeOffset RecordedAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<PaymentResponse> Refunds,
+    PaymentResponse? Reversal)
+    : PaymentResponse(Id, SellerId, InvoiceId, InvoiceNumber, Kind, OriginalPaymentId, Method, Channel, PaidAt, Amount, Currency, AccountingAmount, AccountingCurrency, LocationCode, RegisterCode, ReceiptNumber, Note, RecordedAtConfirmation, RecordedBy, RecordedAt, CreatedAt, UpdatedAt)
 {
-    /// <summary>Creates the detail of a record.</summary>
-    public PaymentDetailResponse(PaymentResponse record, IReadOnlyList<PaymentResponse> refunds, PaymentResponse? reversal)
-        : base(record)
-    {
-        Refunds = refunds;
-        Reversal = reversal;
-    }
-
-    /// <summary>The refunds of this payment, in the order they were made; empty for a refund and a reversal.</summary>
-    public IReadOnlyList<PaymentResponse> Refunds { get; init; }
-
-    /// <summary>The reversal of this record, or null.</summary>
-    public PaymentResponse? Reversal { get; init; }
+    /// <summary>The detail of a record: the record, the refunds of this payment in the order they were made (empty for a refund and a reversal), and the reversal of this record, or null.</summary>
+    public static PaymentDetailResponse Of(PaymentResponse record, IReadOnlyList<PaymentResponse> refunds, PaymentResponse? reversal)
+        => new(
+            record.Id, record.SellerId, record.InvoiceId, record.InvoiceNumber, record.Kind, record.OriginalPaymentId, record.Method, record.Channel, record.PaidAt, record.Amount, record.Currency,
+            record.AccountingAmount, record.AccountingCurrency, record.LocationCode, record.RegisterCode, record.ReceiptNumber, record.Note, record.RecordedAtConfirmation, record.RecordedBy,
+            record.RecordedAt, record.CreatedAt, record.UpdatedAt, refunds, reversal);
 }
 
 /// <summary>
@@ -213,7 +234,7 @@ public static class PaymentsEndpoints
     {
         var id = Guid.TryParse(paymentId, out var parsed) ? parsed : throw EolentException.NotFound();
         var detail = await service.GetDetailAsync(id, context.RequestAborted).ConfigureAwait(false);
-        return Results.Ok(new PaymentDetailResponse(Show(detail.Payment), [.. detail.Refunds.Select(Show)], detail.Reversal is null ? null : Show(detail.Reversal)));
+        return Results.Ok(PaymentDetailResponse.Of(Show(detail.Payment), [.. detail.Refunds.Select(Show)], detail.Reversal is null ? null : Show(detail.Reversal)));
     }
 
     private static PaymentBalanceResponse Show(PaymentBalance b) => new(b.InvoiceId, b.InvoiceId, b.SellerId, b.InvoiceNumber, b.Currency, b.GrandTotal, b.PaidAmount, b.Outstanding, b.State, b.Version, b.CreatedAt, b.UpdatedAt);

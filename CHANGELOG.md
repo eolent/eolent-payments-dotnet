@@ -4,6 +4,10 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+### Fixed
+
+- **The description of `GET /api/v1/payments/{paymentId}` lists every field of the record as `required`** (it listed only `refunds` and `reversal`): the backend always wrote them, the rows of the list already had them required, and a generated client had to treat `id`, `amount` and the rest as possibly absent. **Only the description changes, the answers are the same;** a generated TypeScript client now types the fields as present. `PaymentDetailResponse` now takes the fields in its constructor (`PaymentDetailResponse.Of(record, refunds, reversal)` replaces `new PaymentDetailResponse(record, refunds, reversal)`; the type is part of the module's API surface only for its own endpoint).
+
 ## 0.2.0-alpha.9
 
 First release of the module. **Upgrade note, for an application that adds it:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.9` in `Directory.Packages.props`, add `Eolent.Payments`, register `new PaymentsModule()` next to `new InvoicingModule { AcceptsPaymentState = true }` (without that setting the paid state is not written to Invoicing, and the outbox delivers the write again until it is), and add the module's model to the application's context. **The module ships no migrations; add one in the application** for its tables and indexes, among them `payments_balance`, `Payment.Sequence` and the unique index `ux_payments_payment_confirmation`. Parties has a schema change of its own in this version (see its changelog). A confirmed invoice has a balance, unpaid, from its confirmation: a first record on it is version 2.

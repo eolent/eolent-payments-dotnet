@@ -11573,7 +11573,29 @@
                   },
                   "required": [
                     "refunds",
-                    "reversal"
+                    "reversal",
+                    "id",
+                    "sellerId",
+                    "invoiceId",
+                    "invoiceNumber",
+                    "kind",
+                    "originalPaymentId",
+                    "method",
+                    "channel",
+                    "paidAt",
+                    "amount",
+                    "currency",
+                    "accountingAmount",
+                    "accountingCurrency",
+                    "locationCode",
+                    "registerCode",
+                    "receiptNumber",
+                    "note",
+                    "recordedAtConfirmation",
+                    "recordedBy",
+                    "recordedAt",
+                    "createdAt",
+                    "updatedAt"
                   ]
                 }
               }

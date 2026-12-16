@@ -42,6 +42,7 @@ One version for all of Eolent (hub ADR 0013, amended): the module is released wi
 6. Money is never a floating-point number: amounts are `decimal` with two places.
 7. Keep pull requests small and tied to one plan item.
 8. This repository is public. A file, test or commit message names no customer, employer, internal project or private repository, and holds no path of a machine.
+9. Before you build a new feature, check the hub's [list of planned commercial add-ons](https://github.com/eolent/eolent/blob/main/docs/free-and-commercial.md#planned-commercial-add-ons). A feature on it is not added to the open-source repositories; tell the person you work for instead (hub [ADR 0028](https://github.com/eolent/eolent/blob/main/docs/adr/0028-commercial-features-and-contributions.md)).
 
 ## Standards
 

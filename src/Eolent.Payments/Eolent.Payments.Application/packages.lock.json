@@ -13,9 +13,9 @@
       },
       "Eolent.Invoicing.Contracts": {
         "type": "Direct",
-        "requested": "[0.2.0-alpha.9, )",
-        "resolved": "0.2.0-alpha.9",
-        "contentHash": "rmi/t8AGD4rzzZb/PPrFbqAgLWaIloGmyBSiOUEm4lRiay/x88tylaOZIbxtpNJliuTpGduIDYteQAyfAld7cg=="
+        "requested": "[0.2.0-alpha.13, )",
+        "resolved": "0.2.0-alpha.13",
+        "contentHash": "RyawzhAXqgIj7nROSS6KMAdAvPAFtfESYoOWuQbGJV9f4dZM5TP2z+V08hE8qPTU0Bf+bNM0GZqbYGx9+6tLfg=="
       },
       "Eolent.Kernel": {
         "type": "Direct",

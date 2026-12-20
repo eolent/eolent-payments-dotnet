@@ -269,11 +269,11 @@
       "eolent.payments.application": {
         "type": "Project",
         "dependencies": {
-          "Eolent.Invoicing.Contracts": "[0.2.0-alpha.9, )",
+          "Eolent.Invoicing.Contracts": "[0.2.0-alpha.13, )",
           "Eolent.Kernel": "[0.2.0-alpha.13, )",
           "Eolent.Kernel.Validation": "[0.2.0-alpha.13, )",
-          "Eolent.Payments.Contracts": "[0.2.0-alpha.9, )",
-          "Eolent.Payments.Domain": "[0.2.0-alpha.9, )"
+          "Eolent.Payments.Contracts": "[0.2.0-alpha.13, )",
+          "Eolent.Payments.Domain": "[0.2.0-alpha.13, )"
         }
       },
       "eolent.payments.contracts": {
@@ -287,9 +287,9 @@
       },
       "Eolent.Invoicing.Contracts": {
         "type": "CentralTransitive",
-        "requested": "[0.2.0-alpha.9, )",
-        "resolved": "0.2.0-alpha.9",
-        "contentHash": "rmi/t8AGD4rzzZb/PPrFbqAgLWaIloGmyBSiOUEm4lRiay/x88tylaOZIbxtpNJliuTpGduIDYteQAyfAld7cg=="
+        "requested": "[0.2.0-alpha.13, )",
+        "resolved": "0.2.0-alpha.13",
+        "contentHash": "RyawzhAXqgIj7nROSS6KMAdAvPAFtfESYoOWuQbGJV9f4dZM5TP2z+V08hE8qPTU0Bf+bNM0GZqbYGx9+6tLfg=="
       },
       "Eolent.Kernel": {
         "type": "CentralTransitive",

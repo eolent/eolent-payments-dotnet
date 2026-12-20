@@ -1,7 +1,7 @@
 {
   "manifestVersion": "0.2",
   "name": "payments",
-  "version": "0.2.0-alpha.9",
+  "version": "0.2.0-alpha.13",
   "displayName": "Payments",
   "description": "Records the payments received against invoices of Invoicing, their refunds and reversals, keeps the balance of each invoice and publishes an event for every change (PRD docs/prd/payments.md in the hub).",
   "permissions": [
@@ -166,7 +166,7 @@
   "dependencies": [
     {
       "name": "invoicing",
-      "versionRange": ">=0.2.0-alpha.9 <0.3.0"
+      "versionRange": ">=0.2.0-alpha.13 <0.3.0"
     }
   ],
   "localization": {

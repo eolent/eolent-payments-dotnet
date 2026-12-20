@@ -4,6 +4,14 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.13
+
+**Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.13`; **the module needs Invoicing and Parties `0.2.0-alpha.13` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.13 <0.3.0`). Versions alpha.10 to alpha.12 of this module were never released. No change of tables.
+
+### Changed
+
+- **Built on the kernel, Invoicing and Parties `0.2.0-alpha.13`** (`<Version>`, `module.json`, the `invoicing` range and the version properties).
+
 ### Fixed
 
 - **The description of `GET /api/v1/payments/{paymentId}` lists every field of the record as `required`** (it listed only `refunds` and `reversal`): the backend always wrote them, the rows of the list already had them required, and a generated client had to treat `id`, `amount` and the rest as possibly absent. **Only the description changes, the answers are the same;** a generated TypeScript client now types the fields as present. `PaymentDetailResponse` now takes the fields in its constructor (`PaymentDetailResponse.Of(record, refunds, reversal)` replaces `new PaymentDetailResponse(record, refunds, reversal)`; the type is part of the module's API surface only for its own endpoint).

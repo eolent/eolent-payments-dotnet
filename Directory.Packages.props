@@ -8,7 +8,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- The kernel release this add-on is built and tested against. The packages accept it and every later version up to the next minor (NuGet's lower bound; the module catalog
          of the hub states the supported range, >=0.2.0-alpha.13 <0.3.0). The nightly workflow overrides it with a build of the kernel's main branch. -->
-    <EolentKernelVersion Condition="'$(EolentKernelVersion)' == ''">0.2.0-alpha.13</EolentKernelVersion>
+    <EolentKernelVersion Condition="'$(EolentKernelVersion)' == ''">0.2.0-alpha.14</EolentKernelVersion>
     <!-- The releases of the Invoicing add-on whose Contracts this module reads and of the Parties add-on it needs (the tests host both modules). -->
     <EolentInvoicingVersion>0.2.0-alpha.13</EolentInvoicingVersion>
     <EolentPartiesVersion>0.2.0-alpha.13</EolentPartiesVersion>

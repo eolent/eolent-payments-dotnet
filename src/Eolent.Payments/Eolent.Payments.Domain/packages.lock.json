@@ -4,18 +4,18 @@
     "net10.0": {
       "Eolent.Architecture": {
         "type": "Direct",
-        "requested": "[0.2.0-alpha.14, )",
-        "resolved": "0.2.0-alpha.14",
-        "contentHash": "iZaG7faabHWrruQ4jqFA+QS1DeDleB3VtwnIPUoqaj64oDvEfay8W+s+ltb0Q1b29X4XJn3qFPlpe7+4IH8fYA==",
+        "requested": "[0.2.0-alpha.15, )",
+        "resolved": "0.2.0-alpha.15",
+        "contentHash": "GF0fIli6hTgLSQq8uV1mGQFJr1lKkNwzpWACoqvbLLcUC7eSRdMlbJIlfmKewFD/8z90eBcFqq1jstgb/vdjKA==",
         "dependencies": {
           "Microsoft.CodeAnalysis.BannedApiAnalyzers": "5.6.0"
         }
       },
       "Eolent.Kernel": {
         "type": "Direct",
-        "requested": "[0.2.0-alpha.14, )",
-        "resolved": "0.2.0-alpha.14",
-        "contentHash": "nisu44+YPKJYVFck3va/cx5cXpYB729JbmDVXrgNo4EBzh56AZTu5qWo6ghaq4Xt5ggnLdfklAwK2MmhYrmlPg==",
+        "requested": "[0.2.0-alpha.15, )",
+        "resolved": "0.2.0-alpha.15",
+        "contentHash": "ve3DkYpdlc3ebKztemk9pj7H+sxkuVHrh5HE36j3kkXQdemarOzmUZdgJIJ+Lzyqp7oJpQITT1QdmJW2rcvbPA==",
         "dependencies": {
           "Cronos": "0.13.0",
           "LateApexEarlySpeed.Json.Schema": "5.0.1",

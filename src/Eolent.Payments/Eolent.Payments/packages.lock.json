@@ -313,18 +313,18 @@
         "dependencies": {
           "Eolent.Kernel": "[0.2.0-alpha.15, )",
           "Eolent.Kernel.AspNetCore": "[0.2.0-alpha.15, )",
-          "Eolent.Payments.Application": "[0.2.0-alpha.14, )",
-          "Eolent.Payments.Infrastructure": "[0.2.0-alpha.14, )"
+          "Eolent.Payments.Application": "[0.2.0-alpha.15, )",
+          "Eolent.Payments.Infrastructure": "[0.2.0-alpha.15, )"
         }
       },
       "eolent.payments.application": {
         "type": "Project",
         "dependencies": {
-          "Eolent.Invoicing.Contracts": "[0.2.0-alpha.14, )",
+          "Eolent.Invoicing.Contracts": "[0.2.0-alpha.15, )",
           "Eolent.Kernel": "[0.2.0-alpha.15, )",
           "Eolent.Kernel.Validation": "[0.2.0-alpha.15, )",
-          "Eolent.Payments.Contracts": "[0.2.0-alpha.14, )",
-          "Eolent.Payments.Domain": "[0.2.0-alpha.14, )"
+          "Eolent.Payments.Contracts": "[0.2.0-alpha.15, )",
+          "Eolent.Payments.Domain": "[0.2.0-alpha.15, )"
         }
       },
       "eolent.payments.contracts": {
@@ -340,15 +340,15 @@
         "type": "Project",
         "dependencies": {
           "Eolent.Kernel.Data": "[0.2.0-alpha.15, )",
-          "Eolent.Payments.Application": "[0.2.0-alpha.14, )",
-          "Eolent.Payments.Domain": "[0.2.0-alpha.14, )"
+          "Eolent.Payments.Application": "[0.2.0-alpha.15, )",
+          "Eolent.Payments.Domain": "[0.2.0-alpha.15, )"
         }
       },
       "Eolent.Invoicing.Contracts": {
         "type": "CentralTransitive",
-        "requested": "[0.2.0-alpha.14, )",
-        "resolved": "0.2.0-alpha.14",
-        "contentHash": "ic2SIWTkb+h4MCH5wVVVTu74/poIHKL2WXADTKkT9jZSFNDKRb788j3qlSmEA0L35h6szq4PuVhhf4esLlVISw=="
+        "requested": "[0.2.0-alpha.15, )",
+        "resolved": "0.2.0-alpha.15",
+        "contentHash": "n6wDjV0TNxWc0JOw0i/yilwS/Z4I82MakbSYJgVMcLjjMwVmlnvR/vquy/6c3NGmmpZawWrWnJ/IkbFD4Vz+eA=="
       },
       "Eolent.Kernel": {
         "type": "CentralTransitive",

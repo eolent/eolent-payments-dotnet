@@ -114,3 +114,23 @@ jobs:
           node-version: 22
       - name: Payments (every requirement of the PRD has a test, except those of later slices)
         run: node hub/scripts/requirements-check.mjs hub/docs/prd/payments.md tests/Eolent.Payments.Tests tests/Shared/PaymentsContract --module payments --fail-on-missing --allow-missing H3
+
+  # The languages: every language file of the repository has the keys, named arguments and plural forms of English (plan: LANGUAGES-PLAN.md in eolent/strategy, step L2).
+  # The check is the hub's scripts/check-cultures.mjs at a pinned commit, so a change of the check is a deliberate update of HUB_REF. --expected lists the languages this repository has finished;
+  # a language that is not listed is not an error and is counted as missing. Widen the list in the pull request that adds a language.
+  languages:
+    name: languages
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: 5a39fccbbe85baf81eaaa771f8bb626ca5c7d35c
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node hub/scripts/check-cultures.mjs --expected en,cs src

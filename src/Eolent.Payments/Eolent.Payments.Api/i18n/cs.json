@@ -1,1 +1,16 @@
-{}
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "Faktura neexistuje nebo není potvrzená: zaplatit lze jen potvrzenou fakturu.",
+  "Payments.Payment.SellerMismatch.Detail": "Prodávající není prodávajícím této faktury.",
+  "Payments.Payment.CurrencyMismatch.Detail": "Měna není měnou faktury.",
+  "Payments.Payment.SellerNotFound.Detail": "Prodávající neexistuje.",
+  "Payments.Payment.SellerNotActive.Detail": "Prodávající je deaktivovaný a nemůže přijmout platbu bez faktury.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "Měna není účetní měnou prodávajícího: zadejte částku v účetní měně.",
+  "Payments.Payment.ChannelRequired.Detail": "Způsob platby nemá výchozí kanál: uveďte, kde se plátce nacházel (inPerson, remote nebo postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Peníze nemohly být přijaty později než za pět minut od tohoto okamžiku.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Vrátit lze jen platbu: vratku ani storno vrátit nelze.",
+  "Payments.Payment.PaymentReversed.Detail": "Platba byla stornována a nelze ji vrátit.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Vratka je vyšší, než kolik platba ještě drží: její částka snížená o vratky, které nejsou stornované.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Storno nelze stornovat: zaznamenejte platbu znovu.",
+  "Payments.Payment.AlreadyReversed.Detail": "Záznam už byl stornován; záznam lze stornovat nejvýše jednou.",
+  "Payments.Payment.HasRefunds.Detail": "Platba má vratky, které nejsou stornované: nejdřív stornujte je."
+}

@@ -4,6 +4,14 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.16
+
+**Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.16`; **the module needs Invoicing and Parties `0.2.0-alpha.16` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.16 <0.3.0`). The module itself is unchanged and has no change of tables.
+
+### Changed
+
+- **Built on the kernel, Invoicing and Parties `0.2.0-alpha.16`** (`<Version>`, `module.json`, the `invoicing` range and the version properties), one version for all of Eolent (hub ADR 0024). The code of the module is unchanged.
+
 ## 0.2.0-alpha.15
 
 **Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.15`; **the module needs Invoicing and Parties `0.2.0-alpha.15` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.15 <0.3.0`). The module itself is unchanged and has no change of tables.

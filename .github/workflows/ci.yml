@@ -134,3 +134,23 @@ jobs:
         with:
           node-version: 22
       - run: node hub/scripts/check-cultures.mjs --expected en,cs src
+
+  # The API path registry of the hub (docs/plans/api-path-registry.md of the hub, step R4): this repository's module manifest, swapped into the hub's list of every route,
+  # operationId, permission, event and error code of the kernel and the catalogued add-ons, must not clash with any of them. The hub commit is pinned, so a change of the check
+  # or of the pinned versions reaches this repository as a deliberate update of HUB_REF.
+  registry:
+    name: registry
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: 18eb4fe838e0c8816ef6edd30c36539011ea6e55
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node hub/scripts/registry/check-repo.mjs --stack dotnet

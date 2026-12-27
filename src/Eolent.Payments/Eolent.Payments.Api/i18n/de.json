@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "Die Rechnung existiert nicht oder ist nicht bestätigt: Nur eine bestätigte Rechnung kann bezahlt werden.",
+  "Payments.Payment.SellerMismatch.Detail": "Der Verkäufer ist nicht der Verkäufer der Rechnung.",
+  "Payments.Payment.CurrencyMismatch.Detail": "Die Währung ist nicht die Währung der Rechnung.",
+  "Payments.Payment.SellerNotFound.Detail": "Der Verkäufer existiert nicht.",
+  "Payments.Payment.SellerNotActive.Detail": "Der Verkäufer ist deaktiviert und kann keine Zahlung ohne Rechnung erhalten.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "Die Währung ist nicht die Buchhaltungswährung des Verkäufers: Geben Sie den Betrag in der Buchhaltungswährung an.",
+  "Payments.Payment.ChannelRequired.Detail": "Die Zahlungsart hat keinen Standardkanal: Geben Sie an, wo sich der Zahlende befand (inPerson, remote oder postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Das Geld kann nicht später als fünf Minuten ab jetzt eingegangen sein.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Nur eine Zahlung kann erstattet werden: eine Erstattung oder eine Stornierung nicht.",
+  "Payments.Payment.PaymentReversed.Detail": "Die Zahlung wurde storniert und kann nicht erstattet werden.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Die Erstattung ist höher als der Betrag, den die Zahlung noch enthält: ihr Betrag abzüglich ihrer nicht stornierten Erstattungen.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Eine Stornierung kann nicht storniert werden: Erfassen Sie stattdessen die Zahlung erneut.",
+  "Payments.Payment.AlreadyReversed.Detail": "Der Datensatz wurde bereits storniert; ein Datensatz wird höchstens einmal storniert.",
+  "Payments.Payment.HasRefunds.Detail": "Die Zahlung hat Erstattungen, die nicht storniert sind: Stornieren Sie diese zuerst."
+}

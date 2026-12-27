@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "Faktúra neexistuje alebo nie je potvrdená: uhradiť sa dá iba potvrdená faktúra.",
+  "Payments.Payment.SellerMismatch.Detail": "Predávajúci nie je predávajúcim faktúry.",
+  "Payments.Payment.CurrencyMismatch.Detail": "Mena nie je menou faktúry.",
+  "Payments.Payment.SellerNotFound.Detail": "Predávajúci neexistuje.",
+  "Payments.Payment.SellerNotActive.Detail": "Predávajúci je deaktivovaný a nemôže prijať platbu bez faktúry.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "Mena nie je účtovnou menou predávajúceho: zadajte sumu v účtovnej mene.",
+  "Payments.Payment.ChannelRequired.Detail": "Spôsob platby nemá predvolený kanál: uveďte, kde bol platiteľ (inPerson, remote alebo postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Peniaze nemohli byť prijaté neskôr ako o päť minút odteraz.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Vrátiť sa dá iba platba: vrátenie platby ani storno nie.",
+  "Payments.Payment.PaymentReversed.Detail": "Platba bola stornovaná a nedá sa vrátiť.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Vrátená suma je vyššia, než platba ešte obsahuje: jej suma znížená o vrátenia, ktoré nie sú stornované.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Storno sa nedá stornovať: namiesto toho platbu zaznamenajte znova.",
+  "Payments.Payment.AlreadyReversed.Detail": "Záznam už bol stornovaný; záznam sa stornuje najviac raz.",
+  "Payments.Payment.HasRefunds.Detail": "Platba má vrátenia, ktoré nie sú stornované: najprv stornujte tie."
+}

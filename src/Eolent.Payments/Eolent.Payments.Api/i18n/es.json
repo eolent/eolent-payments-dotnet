@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "La factura no existe o no está confirmada: solo se puede pagar una factura confirmada.",
+  "Payments.Payment.SellerMismatch.Detail": "El vendedor no es el vendedor de la factura.",
+  "Payments.Payment.CurrencyMismatch.Detail": "La moneda no es la moneda de la factura.",
+  "Payments.Payment.SellerNotFound.Detail": "El vendedor no existe.",
+  "Payments.Payment.SellerNotActive.Detail": "El vendedor está desactivado y no puede recibir un pago sin factura.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "La moneda no es la moneda contable del vendedor: indique el importe en la moneda contable.",
+  "Payments.Payment.ChannelRequired.Detail": "El método de pago no tiene un canal predeterminado: indique dónde estaba el pagador (inPerson, remote o postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "El dinero no puede haberse recibido más tarde de cinco minutos a partir de ahora.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Solo se puede reembolsar un pago: un reembolso o una anulación no.",
+  "Payments.Payment.PaymentReversed.Detail": "El pago fue anulado y no se puede reembolsar.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "El reembolso supera lo que el pago aún conserva: su importe menos sus reembolsos que no están anulados.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Una anulación no se puede anular: registre el pago de nuevo.",
+  "Payments.Payment.AlreadyReversed.Detail": "El registro ya fue anulado; un registro se anula como máximo una vez.",
+  "Payments.Payment.HasRefunds.Detail": "El pago tiene reembolsos que no están anulados: anúlelos primero."
+}

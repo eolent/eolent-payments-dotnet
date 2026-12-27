@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "La fattura non esiste o non è confermata: può essere pagata solo una fattura confermata.",
+  "Payments.Payment.SellerMismatch.Detail": "Il venditore non è il venditore della fattura.",
+  "Payments.Payment.CurrencyMismatch.Detail": "La valuta non è la valuta della fattura.",
+  "Payments.Payment.SellerNotFound.Detail": "Il venditore non esiste.",
+  "Payments.Payment.SellerNotActive.Detail": "Il venditore è disattivato e non può ricevere un pagamento senza fattura.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "La valuta non è la valuta contabile del venditore: indichi l’importo nella valuta contabile.",
+  "Payments.Payment.ChannelRequired.Detail": "Il metodo di pagamento non ha un canale predefinito: indichi dove si trovava il pagatore (inPerson, remote o postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Il denaro non può essere stato ricevuto oltre cinque minuti da adesso.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Può essere rimborsato solo un pagamento: un rimborso o uno storno non può esserlo.",
+  "Payments.Payment.PaymentReversed.Detail": "Il pagamento è stato stornato e non può essere rimborsato.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Il rimborso supera quanto il pagamento contiene ancora: il suo importo meno i rimborsi non stornati.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Uno storno non può essere stornato: registri invece di nuovo il pagamento.",
+  "Payments.Payment.AlreadyReversed.Detail": "Il record è già stato stornato; un record viene stornato al massimo una volta.",
+  "Payments.Payment.HasRefunds.Detail": "Il pagamento ha rimborsi non stornati: storni prima questi ultimi."
+}

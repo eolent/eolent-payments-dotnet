@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "A fatura não existe ou não está confirmada: somente uma fatura confirmada pode ser paga.",
+  "Payments.Payment.SellerMismatch.Detail": "O vendedor não é o vendedor da fatura.",
+  "Payments.Payment.CurrencyMismatch.Detail": "A moeda não é a moeda da fatura.",
+  "Payments.Payment.SellerNotFound.Detail": "O vendedor não existe.",
+  "Payments.Payment.SellerNotActive.Detail": "O vendedor está desativado e não pode receber um pagamento sem fatura.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "A moeda não é a moeda contábil do vendedor: informe o valor na moeda contábil.",
+  "Payments.Payment.ChannelRequired.Detail": "A forma de pagamento não tem canal padrão: informe onde o pagador estava (inPerson, remote ou postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "O dinheiro não pode ter sido recebido mais de cinco minutos à frente do momento atual.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Somente um pagamento pode ser reembolsado: um reembolso ou um estorno não pode.",
+  "Payments.Payment.PaymentReversed.Detail": "O pagamento foi estornado e não pode ser reembolsado.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "O reembolso é maior do que o pagamento ainda comporta: seu valor menos os reembolsos que não foram estornados.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Um estorno não pode ser estornado: registre o pagamento novamente.",
+  "Payments.Payment.AlreadyReversed.Detail": "O registro já foi estornado; um registro é estornado no máximo uma vez.",
+  "Payments.Payment.HasRefunds.Detail": "O pagamento tem reembolsos que não foram estornados: estorne-os primeiro."
+}

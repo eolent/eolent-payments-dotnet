@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "De factuur bestaat niet of is niet bevestigd: alleen een bevestigde factuur kan worden betaald.",
+  "Payments.Payment.SellerMismatch.Detail": "De verkoper is niet de verkoper van de factuur.",
+  "Payments.Payment.CurrencyMismatch.Detail": "De valuta is niet de valuta van de factuur.",
+  "Payments.Payment.SellerNotFound.Detail": "De verkoper bestaat niet.",
+  "Payments.Payment.SellerNotActive.Detail": "De verkoper is gedeactiveerd en kan geen betaling zonder factuur ontvangen.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "De valuta is niet de boekhoudvaluta van de verkoper: geef het bedrag in de boekhoudvaluta op.",
+  "Payments.Payment.ChannelRequired.Detail": "De betaalmethode heeft geen standaardkanaal: geef aan waar de betaler was (inPerson, remote of postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Het geld kan niet later dan vijf minuten vanaf nu zijn ontvangen.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Alleen een betaling kan worden terugbetaald: een terugbetaling of een stornering niet.",
+  "Payments.Payment.PaymentReversed.Detail": "De betaling is gestorneerd en kan niet worden terugbetaald.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "De terugbetaling is hoger dan wat de betaling nog bevat: het bedrag minus de terugbetalingen die niet zijn gestorneerd.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Een stornering kan niet worden gestorneerd: leg in plaats daarvan de betaling opnieuw vast.",
+  "Payments.Payment.AlreadyReversed.Detail": "Het record is al gestorneerd; een record wordt ten hoogste één keer gestorneerd.",
+  "Payments.Payment.HasRefunds.Detail": "De betaling heeft terugbetalingen die niet zijn gestorneerd: storneer die eerst."
+}

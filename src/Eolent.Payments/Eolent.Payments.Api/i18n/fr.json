@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "La facture n’existe pas ou n’est pas confirmée : seule une facture confirmée peut être payée.",
+  "Payments.Payment.SellerMismatch.Detail": "Le vendeur n’est pas le vendeur de la facture.",
+  "Payments.Payment.CurrencyMismatch.Detail": "La devise n’est pas celle de la facture.",
+  "Payments.Payment.SellerNotFound.Detail": "Le vendeur n’existe pas.",
+  "Payments.Payment.SellerNotActive.Detail": "Le vendeur est désactivé et ne peut pas recevoir de paiement sans facture.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "La devise n’est pas la devise comptable du vendeur : indiquez le montant dans la devise comptable.",
+  "Payments.Payment.ChannelRequired.Detail": "Le mode de paiement n’a pas de canal par défaut : indiquez où se trouvait le payeur (inPerson, remote ou postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "L’argent ne peut pas avoir été reçu plus de cinq minutes après l’instant présent.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Seul un paiement peut être remboursé : un remboursement ou une annulation ne le peut pas.",
+  "Payments.Payment.PaymentReversed.Detail": "Le paiement a été annulé et ne peut pas être remboursé.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Le remboursement dépasse ce que le paiement détient encore : son montant moins ses remboursements qui ne sont pas annulés.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Une annulation ne peut pas être annulée : enregistrez plutôt le paiement de nouveau.",
+  "Payments.Payment.AlreadyReversed.Detail": "L’enregistrement a déjà été annulé ; un enregistrement n’est annulé qu’une seule fois.",
+  "Payments.Payment.HasRefunds.Detail": "Le paiement a des remboursements qui ne sont pas annulés : annulez-les d’abord."
+}

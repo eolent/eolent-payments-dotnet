@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "Faktura nie istnieje lub nie jest zatwierdzona: opłacić można tylko zatwierdzoną fakturę.",
+  "Payments.Payment.SellerMismatch.Detail": "To nie jest sprzedawca z faktury.",
+  "Payments.Payment.CurrencyMismatch.Detail": "Waluta nie jest walutą faktury.",
+  "Payments.Payment.SellerNotFound.Detail": "Sprzedawca nie istnieje.",
+  "Payments.Payment.SellerNotActive.Detail": "Sprzedawca jest dezaktywowany i nie może przyjąć płatności bez faktury.",
+  "Payments.Payment.AccountingAmountRequired.Detail": "Waluta nie jest walutą księgową sprzedawcy: podaj kwotę w walucie księgowej.",
+  "Payments.Payment.ChannelRequired.Detail": "Metoda płatności nie ma domyślnego kanału: wskaż, gdzie znajdował się płatnik (inPerson, remote lub postalCollection).",
+  "Payments.Payment.PaidAtInFuture.Detail": "Środki nie mogły zostać otrzymane później niż za pięć minut od teraz.",
+  "Payments.Payment.RefundOfNonPayment.Detail": "Zwrócić można tylko płatność: zwrotu ani storna nie można zwrócić.",
+  "Payments.Payment.PaymentReversed.Detail": "Płatność została stornowana i nie można jej zwrócić.",
+  "Payments.Payment.RefundExceedsPayment.Detail": "Zwrot jest wyższy niż kwota, którą płatność jeszcze obejmuje: jej kwota pomniejszona o jej zwroty, które nie zostały stornowane.",
+  "Payments.Payment.ReversalOfReversal.Detail": "Storna nie można stornować: zamiast tego zapisz płatność ponownie.",
+  "Payments.Payment.AlreadyReversed.Detail": "Rekord został już stornowany; rekord można stornować co najwyżej raz.",
+  "Payments.Payment.HasRefunds.Detail": "Płatność ma zwroty, które nie zostały stornowane: najpierw je stornuj."
+}

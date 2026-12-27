@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "請求書が存在しないか、確定していません。支払いできるのは確定済みの請求書だけです。",
+  "Payments.Payment.SellerMismatch.Detail": "販売者が請求書の販売者と一致しません。",
+  "Payments.Payment.CurrencyMismatch.Detail": "通貨が請求書の通貨と一致しません。",
+  "Payments.Payment.SellerNotFound.Detail": "販売者が存在しません。",
+  "Payments.Payment.SellerNotActive.Detail": "販売者は無効化されているため、請求書なしの支払いを受け取れません。",
+  "Payments.Payment.AccountingAmountRequired.Detail": "通貨が販売者の会計通貨ではありません。会計通貨で金額を指定してください。",
+  "Payments.Payment.ChannelRequired.Detail": "支払方法にデフォルトのチャネルがありません。支払者がどこにいたかを指定してください (inPerson、remote、postalCollection)。",
+  "Payments.Payment.PaidAtInFuture.Detail": "入金日時を現在から5分より後にすることはできません。",
+  "Payments.Payment.RefundOfNonPayment.Detail": "返金できるのは支払いだけです。返金や取消は返金できません。",
+  "Payments.Payment.PaymentReversed.Detail": "この支払いは取り消されているため、返金できません。",
+  "Payments.Payment.RefundExceedsPayment.Detail": "返金額が、支払いの残額 (支払額から、取り消されていない返金を差し引いた額) を超えています。",
+  "Payments.Payment.ReversalOfReversal.Detail": "取消を取り消すことはできません。代わりに支払いを再度記録してください。",
+  "Payments.Payment.AlreadyReversed.Detail": "このレコードは既に取り消されています。レコードを取り消せるのは1回だけです。",
+  "Payments.Payment.HasRefunds.Detail": "この支払いには、取り消されていない返金があります。先にそれらを取り消してください。"
+}

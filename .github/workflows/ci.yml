@@ -133,7 +133,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node hub/scripts/check-cultures.mjs --expected en,cs src
+      - run: node hub/scripts/check-cultures.mjs --expected en,cs,de,es,fr,it,pt-BR,pl,nl,sk,ja,zh-Hans src
 
   # The API path registry of the hub (docs/plans/api-path-registry.md of the hub, step R4): this repository's module manifest, swapped into the hub's list of every route,
   # operationId, permission, event and error code of the kernel and the catalogued add-ons, must not clash with any of them. The hub commit is pinned, so a change of the check

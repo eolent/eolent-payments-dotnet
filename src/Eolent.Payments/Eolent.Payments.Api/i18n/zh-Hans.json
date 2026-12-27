@@ -1,0 +1,16 @@
+{
+  "Payments.Payment.InvoiceNotConfirmed.Detail": "该发票不存在或尚未确认：只有已确认的发票才能付款。",
+  "Payments.Payment.SellerMismatch.Detail": "该卖方不是此发票的卖方。",
+  "Payments.Payment.CurrencyMismatch.Detail": "该货币不是此发票的货币。",
+  "Payments.Payment.SellerNotFound.Detail": "该卖方不存在。",
+  "Payments.Payment.SellerNotActive.Detail": "该卖方已停用，无法接收无发票的付款。",
+  "Payments.Payment.AccountingAmountRequired.Detail": "该货币不是卖方的记账货币：请提供以记账货币表示的金额。",
+  "Payments.Payment.ChannelRequired.Detail": "该付款方式没有默认渠道：请说明付款人所在的场景（inPerson、remote 或 postalCollection）。",
+  "Payments.Payment.PaidAtInFuture.Detail": "收款时间不能晚于当前时间之后五分钟。",
+  "Payments.Payment.RefundOfNonPayment.Detail": "只有付款才能退款：退款或冲销不能再退款。",
+  "Payments.Payment.PaymentReversed.Detail": "该付款已被冲销，无法退款。",
+  "Payments.Payment.RefundExceedsPayment.Detail": "退款金额超过了该付款的剩余金额，即其金额减去尚未冲销的退款。",
+  "Payments.Payment.ReversalOfReversal.Detail": "冲销不能再被冲销：请改为重新记录该付款。",
+  "Payments.Payment.AlreadyReversed.Detail": "该记录已被冲销；一条记录最多只能冲销一次。",
+  "Payments.Payment.HasRefunds.Detail": "该付款有尚未冲销的退款：请先冲销这些退款。"
+}

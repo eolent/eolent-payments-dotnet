@@ -4,6 +4,18 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.18
+
+**Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.18`; **the module needs Invoicing and Parties `0.2.0-alpha.18` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.18 <0.3.0`). The module has no change of tables.
+
+### Added
+
+- The titles and details of the errors the module adds to the kernel's message catalog in German, Spanish, French, Italian, Brazilian Portuguese, Polish, Dutch, Slovak, Japanese and Simplified Chinese next to English and Czech, as machine drafts that are unreviewed.
+
+### Changed
+
+- **Raised to the kernel's `0.2.0-alpha.18`**, together with Invoicing and Parties `0.2.0-alpha.18` (`<Version>`, `module.json`, the `invoicing` range and the version properties), one version for all of Eolent (hub ADR 0024).
+
 ## 0.2.0-alpha.17
 
 **Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.17`; **the module needs Invoicing and Parties `0.2.0-alpha.17` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.17 <0.3.0`). The module itself is unchanged and has no change of tables.

@@ -4,6 +4,12 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+## 0.2.0-alpha.19
+
+**Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.19`; **the module needs Invoicing and Parties `0.2.0-alpha.19` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.19 <0.3.0`). Raise `Eolent.Payments` to `0.2.0-alpha.19` in `Directory.Packages.props`, then restore.
+
+- Released with every kernel release at the kernel's version (hub ADR 0024); no change of its own.
+
 ## 0.2.0-alpha.18
 
 **Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.18`; **the module needs Invoicing and Parties `0.2.0-alpha.18` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.18 <0.3.0`). The module has no change of tables.

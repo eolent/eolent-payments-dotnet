@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Eolent.Invoicing.Contracts;
@@ -13,10 +14,11 @@ namespace Eolent.Payments.Application;
 
 /// <summary>
 /// A payment of an old system, against a loaded invoice. A row of its payments carries <see cref="Amount"/> and its date: <see cref="PaidOn"/> (a date) or <see cref="PaidAt"/> (a moment). An old system that holds only that an invoice was paid is loaded with
-/// <see cref="PaidOnly"/>: one payment of what is open on the invoice, with the paid date, or the due date when it holds none.
+/// <see cref="PaidOnly"/>: one payment of what is open on the invoice, with the paid date, or the due date when it holds none. A negative amount is money given back: it is loaded as a refund of a payment of the invoice,
+/// the one <see cref="OriginalPaymentId"/> names, or else the latest one before it that has that much left.
 /// </summary>
 public sealed record LoadPayment(
-    Guid? InvoiceId, decimal? Amount = null, DateOnly? PaidOn = null, DateTimeOffset? PaidAt = null, bool PaidOnly = false, string? Method = null, string? Channel = null, decimal? AccountingAmount = null, string? ReceiptNumber = null, string? Note = null);
+    Guid? InvoiceId, decimal? Amount = null, DateOnly? PaidOn = null, DateTimeOffset? PaidAt = null, bool PaidOnly = false, string? Method = null, string? Channel = null, decimal? AccountingAmount = null, string? ReceiptNumber = null, string? Note = null, Guid? OriginalPaymentId = null);
 
 /// <summary>
 /// The loading operation of the module (hub spec/load.md section 5): an old payment becomes a payment, the balance of its invoice and the payment state in Invoicing in one unit of work, because a load publishes no events. A
@@ -25,23 +27,27 @@ public sealed record LoadPayment(
 public sealed class PaymentsLoading
 {
     /// <summary>The rules a payment may be loaded against.</summary>
-    public static IReadOnlyList<string> Marks { get; } = ["Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown"];
+    public static IReadOnlyList<string> Marks { get; } = ["Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown", "Payments.Legacy.RefundOfPayment"];
+
+    private const int Page = 200;
 
     private readonly IPaymentStore _store;
     private readonly IPaymentBalanceStore _balances;
     private readonly IInvoiceLookup _invoices;
     private readonly IInvoicePaymentState _state;
+    private readonly IInvoicingMigration _migration;
     private readonly IIdGenerator _ids;
     private readonly IUnitOfWork _unit;
     private readonly TimeProvider _time;
 
     /// <summary>Creates the loading operation.</summary>
-    public PaymentsLoading(IPaymentStore store, IPaymentBalanceStore balances, IInvoiceLookup invoices, IInvoicePaymentState state, IIdGenerator ids, IUnitOfWork unit, TimeProvider time)
+    public PaymentsLoading(IPaymentStore store, IPaymentBalanceStore balances, IInvoiceLookup invoices, IInvoicePaymentState state, IInvoicingMigration migration, IIdGenerator ids, IUnitOfWork unit, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(balances);
         ArgumentNullException.ThrowIfNull(invoices);
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(migration);
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentNullException.ThrowIfNull(time);
@@ -49,6 +55,7 @@ public sealed class PaymentsLoading
         _balances = balances;
         _invoices = invoices;
         _state = state;
+        _migration = migration;
         _ids = ids;
         _unit = unit;
         _time = time;
@@ -69,13 +76,14 @@ public sealed class PaymentsLoading
         var invoice = await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false) ?? throw Refused(PaymentErrors.InvoiceNotConfirmed, "invoiceId");
         var balance = await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false);
         var paidOnly = request.PaidOnly;
-        var amount = request.Amount ?? (paidOnly ? invoice.GrandTotal + invoice.CreditedTotal - (balance?.PaidAmount ?? 0m) : throw Refused("Eolent.Validation.Required", "amount"));
+        var refund = !paidOnly && request.Amount < 0m;
+        var amount = refund ? -request.Amount!.Value : request.Amount ?? (paidOnly ? invoice.GrandTotal + invoice.CreditedTotal - (balance?.PaidAmount ?? 0m) : throw Refused("Eolent.Validation.Required", "amount"));
         if (paidOnly && request.Amount is null && amount <= 0m)
         {
             throw Refused("Payments.Legacy.NothingOpen", "amount");
         }
 
-        // The database holds the sign of a payment and the two decimals of money; a refund or a correction of the old system is not a payment.
+        // The database holds the sign of a record and the two decimals of money.
         if (amount <= 0m || amount > MoneyRules.Max || !MoneyRules.HasValidDecimals(amount))
         {
             throw Refused("Eolent.Validation.Invalid", "amount");
@@ -100,21 +108,33 @@ public sealed class PaymentsLoading
 
         // Noon keeps the day what it is in every time zone of Europe and America.
         var paidAt = request.PaidAt?.ToUniversalTime() ?? new DateTimeOffset((request.PaidOn ?? invoice.DueDate).ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+        paidAt = paidAt.AddTicks(-(paidAt.Ticks % 10));
         var now = _time.GetUtcNow();
         now = now.AddTicks(-(now.Ticks % 10));
+        Payment? original = null;
+        int? sequence = null;
+        if (refund)
+        {
+            (original, sequence) = await OriginalOfAsync(invoiceId, request.OriginalPaymentId, amount, paidAt, cancellationToken).ConfigureAwait(false);
+        }
+
+        var accounting = request.AccountingAmount is { } given ? (refund ? Math.Abs(given) : given) : Payment.AccountingAmountFor(amount, invoice.ConversionRate);
+        var signed = refund ? -amount : amount;
         var payment = new Payment
         {
             Id = id,
             SellerId = invoice.SellerId,
             InvoiceId = invoiceId,
             InvoiceNumber = invoice.DocumentNumber,
-            Kind = PaymentKinds.Payment,
+            Kind = refund ? PaymentKinds.Refund : PaymentKinds.Payment,
+            OriginalPaymentId = original?.Id,
+            Sequence = sequence,
             Method = method!,
             Channel = channel,
-            PaidAt = paidAt.AddTicks(-(paidAt.Ticks % 10)),
-            Amount = amount,
+            PaidAt = paidAt,
+            Amount = signed,
             Currency = invoice.Currency,
-            AccountingAmount = request.AccountingAmount ?? Payment.AccountingAmountFor(amount, invoice.ConversionRate),
+            AccountingAmount = refund ? -accounting : accounting,
             AccountingCurrency = invoice.AccountingCurrency,
             ReceiptNumber = string.IsNullOrWhiteSpace(request.ReceiptNumber) ? null : request.ReceiptNumber.Trim(),
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
@@ -123,17 +143,20 @@ public sealed class PaymentsLoading
         _store.Add(payment);
         if (balance is null)
         {
-            balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, amount, now);
+            balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, signed, now);
             _balances.Add(balance);
         }
         else
         {
-            balance.Apply(amount, now);
+            balance.Apply(signed, now);
         }
 
         await _unit.CommitAsync(cancellationToken).ConfigureAwait(false);
-        var state = balance.State == BalanceStates.Overpaid ? InvoicePaymentStates.Paid : balance.State;
-        await _state.UpdateAsync(invoiceId, state, balance.PaidAmount, balance.Version, cancellationToken).ConfigureAwait(false);
+        await TellAsync(balance, cancellationToken).ConfigureAwait(false);
+        if (refund && request.OriginalPaymentId is null)
+        {
+            mark("Payments.Legacy.RefundOfPayment", "amount");
+        }
 
         if (paidOnly)
         {
@@ -146,6 +169,74 @@ public sealed class PaymentsLoading
         }
 
         return id;
+    }
+
+    /// <summary>
+    /// After the payments: every loaded invoice that none of them is for gets the balance an invoice confirmed in the application has from its confirmation, and is unpaid from then on. Invoices of an old system that says
+    /// nothing about payments are not asked about. It does nothing a second time.
+    /// </summary>
+    public async Task OpenBalancesAsync(CancellationToken cancellationToken)
+    {
+        if (!LoadScope.IsActive)
+        {
+            throw new InvalidOperationException("A loading operation runs only inside a load (hub spec/load.md section 2).");
+        }
+
+        Guid? after = null;
+        IReadOnlyList<Guid> page;
+        do
+        {
+            page = await _migration.ListAwaitingPaymentStateAsync(Page, after, cancellationToken).ConfigureAwait(false);
+            foreach (var invoiceId in page)
+            {
+                after = invoiceId;
+                var invoice = await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("A loaded invoice is not found.");
+
+                // An invoice below zero asks for no money; its state stays unknown, because "paid" would claim a payment.
+                if (invoice.GrandTotal < 0m)
+                {
+                    continue;
+                }
+
+                var balance = await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+                if (balance is null)
+                {
+                    var now = _time.GetUtcNow();
+                    balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now.AddTicks(-(now.Ticks % 10)));
+                    _balances.Add(balance);
+                    await _unit.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                await TellAsync(balance, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        while (page.Count == Page);
+    }
+
+    private Task<bool> TellAsync(PaymentBalance balance, CancellationToken cancellationToken)
+        => _state.UpdateAsync(balance.InvoiceId, balance.State == BalanceStates.Overpaid ? InvoicePaymentStates.Paid : balance.State, Math.Max(0m, balance.PaidAmount), balance.Version, cancellationToken);
+
+    // The payment a refund of the old system gives back, and the number of the refund among what points at it (PRD P3): the one the mapping names, or else the latest payment of the invoice not after the refund, then
+    // any, that has that much left.
+    private async Task<(Payment Original, int Sequence)> OriginalOfAsync(Guid invoiceId, Guid? named, decimal amount, DateTimeOffset paidAt, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Payment> candidates = named is { } id
+            ? await _store.GetAsync(id, cancellationToken).ConfigureAwait(false) is { Kind: PaymentKinds.Payment } one && one.InvoiceId == invoiceId ? [one] : []
+            : (await _store.ListAsync(Page, null, true, new PaymentFilter(InvoiceId: invoiceId, Kind: PaymentKinds.Payment), cancellationToken).ConfigureAwait(false)).Items;
+        var followUps = await _store.ListPointingAtAsync([.. candidates.Select(static c => c.Id)], cancellationToken).ConfigureAwait(false);
+        var undone = await _store.ListPointingAtAsync([.. followUps.Select(static f => f.Id)], cancellationToken).ConfigureAwait(false);
+        var reversed = followUps.Concat(undone).Where(static f => f.Kind == PaymentKinds.Reversal).Select(static f => f.OriginalPaymentId).ToHashSet();
+        foreach (var candidate in candidates.OrderByDescending(c => c.PaidAt <= paidAt).ThenByDescending(static c => c.PaidAt))
+        {
+            var own = followUps.Where(f => f.OriginalPaymentId == candidate.Id).ToList();
+            var left = candidate.Amount + own.Where(f => f.Kind == PaymentKinds.Refund && !reversed.Contains(f.Id)).Sum(static f => f.Amount);
+            if (!reversed.Contains(candidate.Id) && amount <= left)
+            {
+                return (candidate, own.Count + 1);
+            }
+        }
+
+        throw Refused("Payments.Legacy.RefundWithoutPayment", "amount");
     }
 
     private static EolentValidationException Refused(string code, string field) => new([new ValidationItem(code, "/" + field)]);

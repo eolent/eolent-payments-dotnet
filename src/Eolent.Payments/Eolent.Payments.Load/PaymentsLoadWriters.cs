@@ -11,7 +11,7 @@ public static class PaymentsLoadWriters
 {
     /// <summary>
     /// The writer of <c>Payments.Payment</c>. Call it after <c>AddEolentLoad</c>; the Invoicing module of the program accepts the payment state (<c>AcceptsPaymentState = true</c>). In a mapping the entry of the old payments stands
-    /// before the entry of the invoices that are only known as paid.
+    /// before the entry of the invoices that are only known as paid, and the entry of the negative ones (money given back) after both.
     /// </summary>
     public static IServiceCollection AddPaymentsLoadWriters(this IServiceCollection services)
     {
@@ -24,6 +24,7 @@ public static class PaymentsLoadWriters
             RecordType = typeof(Payment),
             MayMark = PaymentsLoading.Marks,
             Create = static (s, request, record, ct) => s.GetRequiredService<PaymentsLoading>().CreateAsync(request, record.Mark, ct),
+            Rebuild = static (s, ct) => s.GetRequiredService<PaymentsLoading>().OpenBalancesAsync(ct),
         });
         return services;
     }

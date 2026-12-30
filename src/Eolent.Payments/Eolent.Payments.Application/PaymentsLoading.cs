@@ -27,7 +27,10 @@ public sealed record LoadPayment(
 public sealed class PaymentsLoading
 {
     /// <summary>The rules a payment may be loaded against.</summary>
-    public static IReadOnlyList<string> Marks { get; } = ["Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown", "Payments.Legacy.RefundOfPayment"];
+    public static IReadOnlyList<string> Marks { get; } = ["Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown", "Payments.Legacy.RefundOfPayment", "Payments.Legacy.PaidOnlyReplaced"];
+
+    // The note of the payment written for an invoice that was only known as paid, and how the load knows it again when the old system has the payment itself later.
+    private const string PaidOnlyNote = "Loaded from an old system that holds only that the invoice was paid.";
 
     private const int Page = 200;
 
@@ -101,7 +104,8 @@ public sealed class PaymentsLoading
             throw Refused("Eolent.Validation.Invalid", "channel");
         }
 
-        var noteTooLong = request.Note?.Length > PaymentRules.MaxNoteLength;
+        var note = paidOnly ? $"{PaidOnlyNote} {request.Note}".Trim() : request.Note;
+        var noteTooLong = note?.Length > PaymentRules.MaxNoteLength;
         if (noteTooLong || request.ReceiptNumber?.Length > PaymentRules.MaxCodeLength)
         {
             throw Refused("Eolent.Validation.TooLong", noteTooLong ? "note" : "receiptNumber");
@@ -138,10 +142,11 @@ public sealed class PaymentsLoading
             AccountingAmount = refund ? -accounting : accounting,
             AccountingCurrency = invoice.AccountingCurrency,
             ReceiptNumber = string.IsNullOrWhiteSpace(request.ReceiptNumber) ? null : request.ReceiptNumber.Trim(),
-            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             RecordedAt = now,
         };
         _store.Add(payment);
+        var replaced = !paidOnly && !refund && balance is not null && await ReversePaidOnlyAsync(invoiceId, balance, now, cancellationToken).ConfigureAwait(false);
         if (balance is null)
         {
             balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, signed, now);
@@ -157,6 +162,11 @@ public sealed class PaymentsLoading
         if (refund && request.OriginalPaymentId is null)
         {
             mark("Payments.Legacy.RefundOfPayment", "amount");
+        }
+
+        if (replaced)
+        {
+            mark("Payments.Legacy.PaidOnlyReplaced", "amount");
         }
 
         if (paidOnly)
@@ -212,6 +222,44 @@ public sealed class PaymentsLoading
             }
         }
         while (page.Count == Page);
+    }
+
+    // An invoice known only as paid was given one payment for that. When the old system has a payment of it after all, that one tells what was paid: the made one is reversed, or the money would be there twice.
+    private async Task<bool> ReversePaidOnlyAsync(Guid invoiceId, PaymentBalance balance, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var payments = (await _store.ListAsync(Page, null, true, new PaymentFilter(InvoiceId: invoiceId, Kind: PaymentKinds.Payment), cancellationToken).ConfigureAwait(false)).Items;
+        foreach (var made in payments.Where(static p => p.Note?.StartsWith(PaidOnlyNote, StringComparison.Ordinal) == true))
+        {
+            // A reversed one is done with; one that money was given back of is left as it is.
+            var followUps = await _store.ListPointingAtAsync([made.Id], cancellationToken).ConfigureAwait(false);
+            if (followUps.Count > 0)
+            {
+                continue;
+            }
+
+            _store.Add(new Payment
+            {
+                Id = _ids.NewId(),
+                SellerId = made.SellerId,
+                InvoiceId = made.InvoiceId,
+                InvoiceNumber = made.InvoiceNumber,
+                Kind = PaymentKinds.Reversal,
+                OriginalPaymentId = made.Id,
+                Sequence = 1,
+                Method = made.Method,
+                Channel = made.Channel,
+                PaidAt = made.PaidAt,
+                Amount = -made.Amount,
+                Currency = made.Currency,
+                AccountingAmount = -made.AccountingAmount,
+                AccountingCurrency = made.AccountingCurrency,
+                RecordedAt = now,
+            });
+            balance.Apply(-made.Amount, now);
+            return true;
+        }
+
+        return false;
     }
 
     private Task<bool> TellAsync(PaymentBalance balance, CancellationToken cancellationToken)

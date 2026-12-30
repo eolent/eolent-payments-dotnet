@@ -282,6 +282,22 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_payment_that_appears_for_an_invoice_known_only_as_paid_takes_the_place_of_the_one_made_for_it()
+    {
+        await using var host = await HostAsync();
+        await LoadRunner.RunAsync(host, Request());
+        // Invoice 3 was only known as paid; now the old system has its payment.
+        await ExecuteAsync("insert into money values (4, 3, 242, '2025-01-20', 'bankTransfer');");
+
+        var second = await LoadRunner.RunAsync(host, Request());
+
+        Assert.Contains("old:money:4 Payments.Legacy.PaidOnlyReplaced", second.Marked.Select(static m => $"{m.LegacyId} {m.Code}"));
+        var invoice = (await DocumentsAsync(host)).Single(static d => d.LegacyId == "old:bill:3");
+        Assert.Equal((PaymentStates.Paid, 242m), (invoice.PaymentState!, invoice.PaidAmount!.Value));
+        Assert.Equal(242m, (await AllAsync<Payment>(host)).Where(p => p.InvoiceId == invoice.Id).Sum(static p => p.Amount));
+    }
+
+    [Fact]
     public async Task A_receipt_number_longer_than_its_column_rejects_that_payment_alone()
     {
         await using var host = await HostAsync();

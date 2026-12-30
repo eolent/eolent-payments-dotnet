@@ -10,12 +10,13 @@
          of the hub states the supported range, >=0.2.0-alpha.19 <0.3.0). The nightly workflow overrides it with a build of the kernel's main branch. -->
     <EolentKernelVersion Condition="'$(EolentKernelVersion)' == ''">0.2.0-alpha.19</EolentKernelVersion>
     <!-- The releases of the Invoicing add-on whose Contracts this module reads and of the Parties add-on it needs (the tests host both modules). -->
-    <EolentInvoicingVersion>0.2.0-alpha.19</EolentInvoicingVersion>
-    <EolentPartiesVersion>0.2.0-alpha.19</EolentPartiesVersion>
+    <EolentInvoicingVersion Condition="'$(EolentInvoicingVersion)' == ''">0.2.0-alpha.19</EolentInvoicingVersion>
+    <EolentPartiesVersion Condition="'$(EolentPartiesVersion)' == ''">0.2.0-alpha.19</EolentPartiesVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageVersion Include="Eolent.Architecture" Version="$(EolentKernelVersion)" />
+    <PackageVersion Include="Eolent.Kernel.Load" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Kernel" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Kernel.AspNetCore" Version="$(EolentKernelVersion)" />
     <PackageVersion Include="Eolent.Kernel.Data" Version="$(EolentKernelVersion)" />
@@ -32,8 +33,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageVersion Include="Eolent.Invoicing.Load" Version="$(EolentInvoicingVersion)" />
     <PackageVersion Include="Eolent.Invoicing" Version="$(EolentInvoicingVersion)" />
     <PackageVersion Include="Eolent.Invoicing.Contracts" Version="$(EolentInvoicingVersion)" />
+    <PackageVersion Include="Eolent.Parties.Load" Version="$(EolentPartiesVersion)" />
     <PackageVersion Include="Eolent.Parties" Version="$(EolentPartiesVersion)" />
     <PackageVersion Include="Eolent.Parties.Contracts" Version="$(EolentPartiesVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />

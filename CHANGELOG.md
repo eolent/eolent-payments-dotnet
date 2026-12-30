@@ -4,6 +4,10 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+### Added
+
+- **Loading the payments of an old system** (hub `spec/load.md`): the new package `Eolent.Payments.Load` registers, in a load program, how a payment is written (`services.AddPaymentsLoadWriters()`, after `AddEolentLoad()`). Each old payment row becomes a payment with its own date and amount; the balance of the invoice and its payment state in Invoicing are written with it (the program grants `AcceptsPaymentState`). Where the old system holds only that an invoice was paid, one payment of the open amount is written on the paid date, or on the due date when there is none, and marked. A paid state never comes without a payment. No route, no event and no migration of this module.
+
 ## 0.2.0-alpha.19
 
 **Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.19`; **the module needs Invoicing and Parties `0.2.0-alpha.19` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.19 <0.3.0`). Raise `Eolent.Payments` to `0.2.0-alpha.19` in `Directory.Packages.props`, then restore.

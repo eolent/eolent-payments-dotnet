@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Eolent.Payments.Load</RootNamespace>
+    <Description>The writer that loads the payments of an old system into the Payments module (hub spec/load.md). Reference it in a load program only, never in a web host.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Eolent.Kernel.Load" />
+    <ProjectReference Include="..\Eolent.Payments.Application\Eolent.Payments.Application.csproj" />
+    <ProjectReference Include="..\Eolent.Payments.Domain\Eolent.Payments.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

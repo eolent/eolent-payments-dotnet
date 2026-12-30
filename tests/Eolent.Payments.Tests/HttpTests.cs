@@ -107,6 +107,39 @@ public sealed class HttpTests : IDisposable
 
     private static string Now(int minutes = 0) => DateTimeOffset.UtcNow.AddMinutes(minutes).ToString("O");
 
+    [Theory]
+    [Trait("requirement", "B4")]
+    [Trait("requirement", "B2")]
+    [InlineData(0, "paid", 0)]
+    [InlineData(121, "overpaid", 0)]
+    public async Task A_confirmed_credit_note_in_full_settles_the_invoice_and_money_paid_on_it_shows_as_overpaid(int paid, string state, int outstanding)
+    {
+        var client = _host.Client(PaymentsHost.Admin);
+        var world = await SetUpAsync(client);
+        var invoice = await ConfirmedInvoiceAsync(client, world);
+        if (paid != 0)
+        {
+            await RecordAsync(client, new { sellerId = world.Seller, invoiceId = invoice, method = "bankTransfer", paidAt = Now(-60), amount = paid, currency = "CZK" });
+        }
+
+        await PostAsync(client, $"/api/v1/sellers/{world.Seller}/series", new { format = "CN{counter:0000}", firstCounter = 1, documentType = "creditNote" }, ifMatch: await SellerTagAsync(client, world.Seller));
+        var (note, tag) = await PostAsync(client, $"/api/v1/invoices/{invoice}/credit-notes", new { reason = "Returned", issueDate = "2026-11-25", taxPointDate = "2026-11-25" });
+        await ExpectAsync(await client.SendAsync(Request(HttpMethod.Post, $"/api/v1/credit-notes/{note}/confirm", null, Guid.NewGuid().ToString(), tag)), HttpStatusCode.OK);
+
+        JsonElement balance = default;
+        await WaitAsync(async () =>
+        {
+            balance = await PaymentsHost.ReadAsync(await client.GetAsync($"/api/v1/payment-balances/{invoice}"));
+            return balance.GetProperty("creditedTotal").GetDecimal() != 0m;
+        });
+        Assert.Equal((-121m, 0m, (decimal)outstanding, state), (balance.GetProperty("creditedTotal").GetDecimal(), balance.GetProperty("amountDue").GetDecimal(), balance.GetProperty("outstanding").GetDecimal(), balance.GetProperty("state").GetString()));
+        var told = await InvoiceAtVersionAsync(client, invoice, balance.GetProperty("version").GetInt64());
+        Assert.Equal(("paid", (decimal)paid), (told.GetProperty("paymentState").GetString(), told.GetProperty("paidAmount").GetDecimal()));
+    }
+
+    private async Task<string> SellerTagAsync(HttpClient client, string seller)
+        => (await ExpectAsync(await client.GetAsync($"/api/v1/sellers/{seller}"), HttpStatusCode.OK)).Headers.ETag!.Tag;
+
     [Fact]
     [Trait("requirement", "R1")]
     [Trait("requirement", "P1")]

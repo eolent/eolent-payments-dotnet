@@ -161,6 +161,11 @@
       "name": "invoicing.invoice.confirmed",
       "direction": "subscribes",
       "description": "An invoice was confirmed: its balance comes into being, and an invoice paid at confirmation gets its payment (PRD P6, P7)."
+    },
+    {
+      "name": "invoicing.credit-note.confirmed",
+      "direction": "subscribes",
+      "description": "A credit note was confirmed: the balance of the corrected invoice takes its credited total (PRD B4)."
     }
   ],
   "dependencies": [
@@ -190,7 +195,7 @@
       "operationId": "paymentsBalancesGet",
       "method": "GET",
       "path": "/api/v1/payment-balances/{invoiceId}",
-      "description": "The balance of one invoice: grand total, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.",
+      "description": "The balance of one invoice: grand total, credited total, amount due, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.",
       "permission": "Payments.Payments.Read",
       "tenancy": "tenantScoped",
       "entity": "PaymentBalance"

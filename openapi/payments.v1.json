@@ -10397,6 +10397,12 @@
                           "updatedAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "creditedTotal": {
+                            "type": "number"
+                          },
+                          "amountDue": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -10411,7 +10417,9 @@
                           "state",
                           "version",
                           "createdAt",
-                          "updatedAt"
+                          "updatedAt",
+                          "creditedTotal",
+                          "amountDue"
                         ]
                       }
                     },
@@ -10476,7 +10484,7 @@
         "tags": [
           "payments"
         ],
-        "summary": "The balance of one invoice: grand total, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.",
+        "summary": "The balance of one invoice: grand total, credited total, amount due, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.",
         "x-eolent-permission": "Payments.Payments.Read",
         "x-eolent-tenancy": "tenantScoped",
         "security": [
@@ -10545,6 +10553,12 @@
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "creditedTotal": {
+                      "type": "number"
+                    },
+                    "amountDue": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -10559,7 +10573,9 @@
                     "state",
                     "version",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "creditedTotal",
+                    "amountDue"
                   ]
                 }
               }

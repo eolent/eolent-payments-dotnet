@@ -98,7 +98,9 @@ public sealed record PaymentBalanceResponse(
     string State,
     long Version,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    decimal CreditedTotal,
+    decimal AmountDue);
 
 /// <summary>The envelope of a list of balances (spec/api-conventions.md section 5).</summary>
 public sealed record PaymentBalanceListResponse(IReadOnlyList<PaymentBalanceResponse> Items, string? NextCursor, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalCount = null);
@@ -182,7 +184,7 @@ public static class PaymentsEndpoints
             .Produces<PaymentBalanceListResponse>(StatusCodes.Status200OK);
         endpoints.MapGet("/api/v1/payment-balances/{invoiceId}", (Func<string, PaymentService, HttpContext, Task<IResult>>)GetBalanceAsync)
             .RequirePermission("Payments.Payments.Read")
-            .EolentOperation(Module, "paymentsBalancesGet", Tenancy.TenantScoped, "PaymentBalance", "The balance of one invoice: grand total, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.")
+            .EolentOperation(Module, "paymentsBalancesGet", Tenancy.TenantScoped, "PaymentBalance", "The balance of one invoice: grand total, credited total, amount due, sum paid, outstanding, state and version. 404 for an invoice that has no record yet.")
             .Produces<PaymentBalanceResponse>(StatusCodes.Status200OK);
         return endpoints;
     }
@@ -237,7 +239,7 @@ public static class PaymentsEndpoints
         return Results.Ok(PaymentDetailResponse.Of(Show(detail.Payment), [.. detail.Refunds.Select(Show)], detail.Reversal is null ? null : Show(detail.Reversal)));
     }
 
-    private static PaymentBalanceResponse Show(PaymentBalance b) => new(b.InvoiceId, b.InvoiceId, b.SellerId, b.InvoiceNumber, b.Currency, b.GrandTotal, b.PaidAmount, b.Outstanding, b.State, b.Version, b.CreatedAt, b.UpdatedAt);
+    private static PaymentBalanceResponse Show(PaymentBalance b) => new(b.InvoiceId, b.InvoiceId, b.SellerId, b.InvoiceNumber, b.Currency, b.GrandTotal, b.PaidAmount, b.Outstanding, b.State, b.Version, b.CreatedAt, b.UpdatedAt, b.CreditedTotal, b.AmountDue);
 
     private static async Task<IResult> GetBalanceAsync(string invoiceId, PaymentService service, HttpContext context)
     {

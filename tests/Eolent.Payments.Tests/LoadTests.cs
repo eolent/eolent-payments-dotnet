@@ -167,6 +167,9 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
     private static string Text(FormattableString text) => FormattableString.Invariant(text);
 
     [Fact]
+    [Trait("requirement", "G1")]
+    [Trait("requirement", "G2")]
+    [Trait("requirement", "G3")]
     public async Task An_old_database_becomes_parties_finished_documents_and_payments_and_a_second_run_changes_nothing()
     {
         await using var host = await HostAsync();

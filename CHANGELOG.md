@@ -4,6 +4,8 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+**A load leaves out an invoice known only as paid that asks for nothing** (PRD G2): one credited in full, or covered by its payments, is listed as `Payments.Legacy.NothingOpen` and no longer rejected. Needs a load kernel with `LoadRecord.LeaveOut`.
+
 ### Added
 
 - **Loading the payments of an old system** (hub `spec/load.md`): the new package `Eolent.Payments.Load` registers, in a load program, how a payment is written (`services.AddPaymentsLoadWriters()`, after `AddEolentLoad()`). Each old payment row becomes a payment with its own date and amount; the balance of the invoice and its payment state in Invoicing are written with it (the program grants `AcceptsPaymentState`). Where the old system holds only that an invoice was paid, one payment of the open amount is written on the paid date, or on the due date when there is none, and marked. A paid state never comes without a payment. An invoice the old payments say nothing about is unpaid right after the load; a negative old payment becomes a refund. When a later run brings the payment of an invoice that was only known as paid, the payment made for it is reversed, so the money is not counted twice. No route, no event and no migration of this module.

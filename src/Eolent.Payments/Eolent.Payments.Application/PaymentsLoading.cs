@@ -29,6 +29,9 @@ public sealed class PaymentsLoading
     /// <summary>The rules a payment may be loaded against.</summary>
     public static IReadOnlyList<string> Marks { get; } = ["Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown", "Payments.Legacy.RefundOfPayment", "Payments.Legacy.PaidOnlyReplaced"];
 
+    /// <summary>The code by which a row is left out: an invoice known only as paid that asks for nothing more, credited in full or covered by its payments.</summary>
+    public const string NothingOpen = "Payments.Legacy.NothingOpen";
+
     // The note of the payment written for an invoice that was only known as paid, and how the load knows it again when the old system has the payment itself later.
     private const string PaidOnlyNote = "Loaded from an old system that holds only that the invoice was paid.";
 
@@ -65,10 +68,11 @@ public sealed class PaymentsLoading
     }
 
     /// <summary>Loads a payment.</summary>
-    public async Task<Guid> CreateAsync(LoadPayment request, Action<string, string?> mark, CancellationToken cancellationToken)
+    public async Task<Guid> CreateAsync(LoadPayment request, Action<string, string?> mark, Action<string> leaveOut, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(mark);
+        ArgumentNullException.ThrowIfNull(leaveOut);
         if (!LoadScope.IsActive)
         {
             throw new InvalidOperationException("A loading operation runs only inside a load (hub spec/load.md section 2).");
@@ -83,7 +87,8 @@ public sealed class PaymentsLoading
         var amount = refund ? -request.Amount!.Value : request.Amount ?? (paidOnly ? invoice.GrandTotal + invoice.CreditedTotal - (balance?.PaidAmount ?? 0m) : throw Refused("Eolent.Validation.Required", "amount"));
         if (paidOnly && request.Amount is null && amount <= 0m)
         {
-            throw Refused("Payments.Legacy.NothingOpen", "amount");
+            // Nothing to write: the call does not return.
+            leaveOut(NothingOpen);
         }
 
         // The database holds the sign of a record and the two decimals of money.

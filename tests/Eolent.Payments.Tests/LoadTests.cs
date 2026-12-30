@@ -298,6 +298,25 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
     }
 
     [Fact]
+    [Trait("requirement", "G2")]
+    public async Task An_invoice_known_only_as_paid_that_was_credited_in_full_is_listed_as_nothing_to_pay()
+    {
+        await using var host = await HostAsync();
+        await ExecuteAsync("""
+            insert into bill (id, shop_id, firm_id, no, issued, due, currency, net, total, paid) values (7, 1, 3, '20250005', '2025-04-01', '2025-04-15', 'CZK', 100, 121, true);
+            insert into bill_line values (8, 7, 1, 'Seed', 1, 100, 1);
+            insert into credit values (2, 1, 7, 'CN002', 'Returned', '2025-04-02', 'CZK', -100, -121);
+            """);
+
+        var result = await LoadRunner.RunAsync(host, Request());
+
+        Assert.Contains("old:paid_only:7 Payments.Legacy.NothingOpen", result.Listed.Select(static l => $"{l.LegacyId} {l.Code}"));
+        Assert.DoesNotContain(result.Rejected, static r => r.LegacyId == "old:paid_only:7");
+        var invoice = (await DocumentsAsync(host)).Single(static d => d.LegacyId == "old:bill:7");
+        Assert.DoesNotContain(await AllAsync<Payment>(host), p => p.InvoiceId == invoice.Id);
+    }
+
+    [Fact]
     public async Task A_receipt_number_longer_than_its_column_rejects_that_payment_alone()
     {
         await using var host = await HostAsync();

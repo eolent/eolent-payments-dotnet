@@ -23,7 +23,8 @@ public static class PaymentsLoadWriters
             Entity = "Payment",
             RecordType = typeof(Payment),
             MayMark = PaymentsLoading.Marks,
-            Create = static (s, request, record, ct) => s.GetRequiredService<PaymentsLoading>().CreateAsync(request, record.Mark, ct),
+            MayLeaveOut = [PaymentsLoading.NothingOpen],
+            Create = static (s, request, record, ct) => s.GetRequiredService<PaymentsLoading>().CreateAsync(request, record.Mark, record.LeaveOut, ct),
             Rebuild = static (s, ct) => s.GetRequiredService<PaymentsLoading>().OpenBalancesAsync(ct),
         });
         return services;

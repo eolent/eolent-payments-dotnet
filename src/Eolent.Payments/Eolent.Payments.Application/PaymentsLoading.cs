@@ -101,9 +101,10 @@ public sealed class PaymentsLoading
             throw Refused("Eolent.Validation.Invalid", "channel");
         }
 
-        if (request.Note?.Length > 500 || request.ReceiptNumber?.Length > 100)
+        var noteTooLong = request.Note?.Length > PaymentRules.MaxNoteLength;
+        if (noteTooLong || request.ReceiptNumber?.Length > PaymentRules.MaxCodeLength)
         {
-            throw Refused("Eolent.Validation.TooLong", request.Note?.Length > 500 ? "note" : "receiptNumber");
+            throw Refused("Eolent.Validation.TooLong", noteTooLong ? "note" : "receiptNumber");
         }
 
         // Noon keeps the day what it is in every time zone of Europe and America.

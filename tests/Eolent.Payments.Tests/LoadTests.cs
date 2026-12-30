@@ -43,7 +43,7 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
           net numeric(12,2) not null, total numeric(12,2) not null, known boolean, printed_name text, printed_address text, printed_vat_no text, printed_shop_name text, paid boolean not null, paid_on date, method text);
         create table bill_line (id int primary key, bill_id int not null, pos int not null, label text not null, quantity numeric(10,3) not null, net numeric(12,2) not null, rate_id int not null);
         create table credit (id int primary key, shop_id int not null, bill_id int not null, no text not null, reason text not null, issued date not null, currency text not null, net numeric(12,2) not null, total numeric(12,2) not null);
-        create table money (id int primary key, bill_id int not null, amount numeric(12,2) not null, received date, how text);
+        create table money (id int primary key, bill_id int not null, amount numeric(12,2) not null, received date, how text, receipt text);
 
         insert into firm values (1, 'Corner Shop', '1001', 'CZ1001', 'Long 1', 'Brno'), (2, 'River Bakery today', '2002', 'CZ2002', 'New 2', 'Praha'), (3, 'Hill Farm', '3003', null, 'Field 3', 'Zlin');
         insert into worker values (1, 2, 'Jana', 'Novak', 'jana@example.com', '2020-01-01');
@@ -86,7 +86,7 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
               "fields": { "documentType": { "value": "creditNote" }, "correctsInvoiceId": { "ref": "Invoicing.Invoice", "column": "bill_id", "table": "bill" }, "documentNumber": { "column": "no" }, "reason": { "column": "reason" }, "issueDate": { "column": "issued" },
                 "totalLines": { "column": "net" }, "grandTotal": { "column": "total" }, "lines": { "column": "lines" }, "vatRows": { "column": "vat" } } },
             { "target": "Payments.Payment", "from": "money", "key": ["id"], "query": "select * from money where amount > 0",
-              "fields": { "invoiceId": { "ref": "Invoicing.Invoice", "column": "bill_id", "table": "bill" }, "amount": { "column": "amount" }, "paidOn": { "column": "received" }, "method": { "column": "how" } } },
+              "fields": { "invoiceId": { "ref": "Invoicing.Invoice", "column": "bill_id", "table": "bill" }, "amount": { "column": "amount" }, "paidOn": { "column": "received" }, "method": { "column": "how" }, "receiptNumber": { "column": "receipt" } } },
             { "target": "Payments.Payment", "from": "paid_only", "key": ["id"], "query": "select b.id, b.paid_on from bill b where b.paid and not exists (select 1 from money m where m.bill_id = b.id and m.amount > 0)",
               "fields": { "invoiceId": { "ref": "Invoicing.Invoice", "column": "id", "table": "bill" }, "paidOnly": { "value": true }, "paidOn": { "column": "paid_on" } } },
             { "target": "Payments.Payment", "from": "refunds", "key": ["id"], "query": "select * from money where amount < 0",
@@ -258,6 +258,47 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
         var third = await LoadRunner.RunAsync(host, Request());
         Assert.Single(third.Rejected);
         Assert.Equal((PaymentStates.Paid, 60.5m), (await DocumentsAsync(host)).Where(static d => d.LegacyId == "old:bill:4").Select(static d => (d.PaymentState!, d.PaidAmount!.Value)).Single());
+    }
+
+    [Fact]
+    [Trait("requirement", "G4")]
+    public async Task Invoices_loaded_before_their_payments_end_as_those_loaded_with_them()
+    {
+        await using var together = await HostAsync();
+        await LoadRunner.RunAsync(together, Request());
+
+        await using var later = await HostAsync();
+        var invoicesOnly = LoadMapping.Parse(Mapping[..Mapping.IndexOf("    { \"target\": \"Payments.Payment\"", StringComparison.Ordinal)].TrimEnd().TrimEnd(',') + " ] }");
+        var first = await LoadRunner.RunAsync(later, new LoadRequest { Mapping = invoicesOnly, Source = new PostgreSqlLoadSource(_source), TenantId = Tenant, Key = Key });
+
+        // Until the payments are loaded nothing is known, so nothing is taken for unpaid.
+        Assert.Equal(6, first.Marked.Count(static m => m.Code == "Invoicing.Legacy.PaymentUnknown"));
+        Assert.All(await DocumentsAsync(later), static d => Assert.Null(d.PaymentState));
+        Assert.Empty(await AllAsync<PaymentBalance>(later));
+
+        await LoadRunner.RunAsync(later, Request());
+
+        Assert.Equal(await OwedAsync(together), await OwedAsync(later));
+    }
+
+    [Fact]
+    public async Task A_receipt_number_longer_than_its_column_rejects_that_payment_alone()
+    {
+        await using var host = await HostAsync();
+        await ExecuteAsync("update money set receipt = repeat('7', 51) where id = 2;");
+
+        var result = await LoadRunner.RunAsync(host, Request());
+
+        Assert.Contains("old:money:2 receiptNumber Eolent.Validation.TooLong", result.Rejected.Select(static r => $"{r.LegacyId} {r.Field} {r.Code}"));
+        Assert.Contains(await AllAsync<Payment>(host), static p => p.Amount == 100m);
+    }
+
+    // Of every invoice: what it says about its payment, and what the balance of Payments holds as open.
+    private static async Task<List<string>> OwedAsync(ServiceProvider host)
+    {
+        var balances = (await AllAsync<PaymentBalance>(host)).ToDictionary(static b => b.InvoiceId);
+        return Sorted((await DocumentsAsync(host)).Where(static d => !d.IsCreditNote)
+            .Select(d => Text($"{d.DocumentNumber} {d.PaymentState} {d.PaidAmount:0.00} {(balances.TryGetValue(d.Id, out var b) ? b.GrandTotal - b.PaidAmount : null):0.00}")));
     }
 
     [Fact]

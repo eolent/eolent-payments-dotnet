@@ -306,6 +306,9 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
             insert into bill (id, shop_id, firm_id, no, issued, due, currency, net, total, paid) values (7, 1, 3, '20250005', '2025-04-01', '2025-04-15', 'CZK', 100, 121, true);
             insert into bill_line values (8, 7, 1, 'Seed', 1, 100, 1);
             insert into credit values (2, 1, 7, 'CN002', 'Returned', '2025-04-02', 'CZK', -100, -121);
+            insert into bill (id, shop_id, firm_id, no, issued, due, currency, net, total, paid) values (8, 1, 3, '20250006', '2025-04-01', '2025-04-15', 'CZK', 100, 121, true);
+            insert into bill_line values (9, 8, 1, 'Seed', 1, 100, 1);
+            insert into credit values (3, 1, 8, 'CN003', 'Returned', '2025-04-02', 'CZK', -10, -12.1);
             """);
 
         var result = await LoadRunner.RunAsync(host, Request());
@@ -314,6 +317,10 @@ public abstract class LoadContract : IAsyncLifetime, IAsyncDisposable
         Assert.DoesNotContain(result.Rejected, static r => r.LegacyId == "old:paid_only:7");
         var invoice = (await DocumentsAsync(host)).Single(static d => d.LegacyId == "old:bill:7");
         Assert.DoesNotContain(await AllAsync<Payment>(host), p => p.InvoiceId == invoice.Id);
+        // Nothing is owed after a credit note, in full or in part with the rest paid (PRD B4).
+        Assert.Equal((PaymentStates.Paid, 0m), (invoice.PaymentState!, invoice.PaidAmount!.Value));
+        var partly = (await DocumentsAsync(host)).Single(static d => d.LegacyId == "old:bill:8");
+        Assert.Equal((PaymentStates.Paid, 108.9m), (partly.PaymentState!, partly.PaidAmount!.Value));
     }
 
     [Fact]

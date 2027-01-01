@@ -154,11 +154,13 @@ public sealed class PaymentsLoading
         var replaced = !paidOnly && !refund && balance is not null && await ReversePaidOnlyAsync(invoiceId, balance, now, cancellationToken).ConfigureAwait(false);
         if (balance is null)
         {
-            balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, signed, now);
+            balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, signed, now, invoice.CreditedTotal);
             _balances.Add(balance);
         }
         else
         {
+            // A load publishes no events: a credit note loaded since the balance came into being is taken here.
+            balance.Credit(invoice.CreditedTotal, now);
             balance.Apply(signed, now);
         }
 
@@ -218,7 +220,7 @@ public sealed class PaymentsLoading
                 if (balance is null)
                 {
                     var now = _time.GetUtcNow();
-                    balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now.AddTicks(-(now.Ticks % 10)));
+                    balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now.AddTicks(-(now.Ticks % 10)), invoice.CreditedTotal);
                     _balances.Add(balance);
                     await _unit.CommitAsync(cancellationToken).ConfigureAwait(false);
                 }

@@ -69,9 +69,10 @@ public sealed record PaymentRecordEventData(
 /// <param name="Outstanding">What is left to pay, never below zero.</param>
 /// <param name="Currency">The currency of the amounts.</param>
 /// <param name="Version">The version of the balance, from 1; it grows by one with every change.</param>
-public sealed record BalanceChangedEventData(Guid InvoiceId, string State, decimal GrandTotal, decimal PaidAmount, decimal Outstanding, string Currency, long Version);
+/// <param name="CreditedTotal">The credited total of the invoice's credit notes, zero or negative: what is due is the grand total plus this.</param>
+public sealed record BalanceChangedEventData(Guid InvoiceId, string State, decimal GrandTotal, decimal PaidAmount, decimal Outstanding, string Currency, long Version, decimal CreditedTotal = 0m);
 
-/// <summary>The <c>data</c> of <c>payments.invoice.paid</c> (PRD B1): the balance entered <c>paid</c> or <c>overpaid</c> with this record.</summary>
+/// <summary>The <c>data</c> of <c>payments.invoice.paid</c> (PRD B1): the balance entered <c>paid</c> or <c>overpaid</c>. A credit note can do that without a record; the three fields of the record are then left out.</summary>
 /// <param name="InvoiceId">The invoice.</param>
 /// <param name="InvoiceNumber">Its number.</param>
 /// <param name="SellerId">The seller.</param>
@@ -81,4 +82,7 @@ public sealed record BalanceChangedEventData(Guid InvoiceId, string State, decim
 /// <param name="PaymentId">The record that moved the balance.</param>
 /// <param name="Kind">Its kind.</param>
 /// <param name="PaidAt">Its <c>paidAt</c>; for the reversal of a refund the time of that correction.</param>
-public sealed record InvoicePaidEventData(Guid InvoiceId, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InvoiceNumber, Guid SellerId, decimal GrandTotal, decimal PaidAmount, string Currency, Guid PaymentId, string Kind, DateTimeOffset PaidAt);
+public sealed record InvoicePaidEventData(Guid InvoiceId, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InvoiceNumber, Guid SellerId, decimal GrandTotal, decimal PaidAmount, string Currency,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PaymentId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? PaidAt);

@@ -28,6 +28,7 @@ public sealed class PaymentsModule : EolentModule
 
         // P6, P7 and B2: the confirmation of an invoice, and telling Invoicing the paid state after every change of a balance. The outbox delivers both, at least once.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventSubscriber, InvoiceConfirmedSubscriber>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventSubscriber, CreditNoteConfirmedSubscriber>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventSubscriber, InvoicePaymentStateSubscriber>());
 
         // What other modules use (PRD K1): both interfaces are served by one object per request.

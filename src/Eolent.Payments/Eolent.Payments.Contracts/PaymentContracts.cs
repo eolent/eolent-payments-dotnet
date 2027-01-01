@@ -84,7 +84,14 @@ public sealed record PaymentBalanceInfo(
     decimal Outstanding,
     string State,
     long Version,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>The credited total of the confirmed credit notes of the invoice, zero or negative (B4).</summary>
+    public decimal CreditedTotal { get; init; }
+
+    /// <summary>What the invoice asks for after its credit notes: the grand total plus the credited total.</summary>
+    public decimal AmountDue { get; init; }
+}
 
 /// <summary>Reads the payment records of the current tenant (PRD K1). Records are never deleted, so an id that was handed out stays valid.</summary>
 public interface IPaymentLookup

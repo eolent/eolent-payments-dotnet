@@ -33,6 +33,9 @@ public sealed class PostgreSqlFixture : IAsyncLifetime, IAsyncDisposable
 
     ValueTask IAsyncDisposable.DisposeAsync() => _server.DisposeAsync();
 
+    /// <summary>The connection string of a new database with nothing in it.</summary>
+    public string EmptyConnectionString() => _server.EmptyDatabase(Guid.NewGuid().ToString("N"));
+
     /// <summary>The connection string of the database for <paramref name="name"/>; the database and the schema of the model are created on first use.</summary>
     public string ConnectionString(string name) => _server.Database(name, static connectionString =>
     {
@@ -56,6 +59,9 @@ public sealed class SqlServerFixture : IAsyncLifetime, IAsyncDisposable
     public async Task DisposeAsync() => await _server.DisposeAsync();
 
     ValueTask IAsyncDisposable.DisposeAsync() => _server.DisposeAsync();
+
+    /// <summary>The connection string of a new database with nothing in it.</summary>
+    public string EmptyConnectionString() => _server.EmptyDatabase(Guid.NewGuid().ToString("N"));
 
     /// <summary>The connection string of the database for <paramref name="name"/>; the database and the schema of the model are created on first use.</summary>
     public string ConnectionString(string name) => _server.Database(name, static connectionString =>

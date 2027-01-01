@@ -14,9 +14,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Eolent.Payments\Eolent.Payments.Load\Eolent.Payments.Load.csproj" />
     <ProjectReference Include="..\..\src\Eolent.Payments\Eolent.Payments\Eolent.Payments.csproj" />
     <!-- The modules this one needs, from their packages (eolent-invoicing-dotnet, eolent-parties-dotnet): the tests host them with Payments, as an application does. -->
     <PackageReference Include="Eolent.Invoicing" />
+    <PackageReference Include="Eolent.Parties.Load" />
+    <PackageReference Include="Eolent.Invoicing.Load" />
     <PackageReference Include="Eolent.Parties" />
     <!-- The kernel's test-only packages (NuGet development dependencies, hub ADR 0013): the test token issuer, and a real PostgreSQL and SQL Server in Docker for the data contract. -->
     <PackageReference Include="Eolent.Kernel.Testing" />
@@ -32,6 +35,8 @@
 
   <ItemGroup>
     <None Include="$(PkgEolent_Architecture)/build/layer-rules/**/BannedSymbols.txt" Link="layer-rules/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <!-- The load writers are held to the rules of the use cases they sit on. -->
+    <None Include="$(PkgEolent_Architecture)/build/layer-rules/Application/BannedSymbols.txt" Link="layer-rules/Load/BannedSymbols.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -19,6 +19,9 @@ public static class InvoicingEvents
 {
     /// <summary>An invoice was confirmed and got its document number.</summary>
     public const string InvoiceConfirmed = "invoicing.invoice.confirmed";
+
+    /// <summary>A credit note was confirmed: its invoice's credited total changed.</summary>
+    public const string CreditNoteConfirmed = "invoicing.credit-note.confirmed";
 }
 
 /// <summary>
@@ -54,6 +57,34 @@ public sealed class InvoiceConfirmedSubscriber : IEventSubscriber
             ? parsed
             : envelope.Time;
         return _service.HandleInvoiceConfirmedAsync(invoiceId, confirmedAt, cancellationToken);
+    }
+}
+
+/// <summary>Handles <c>invoicing.credit-note.confirmed</c> (PRD B4). The event names the corrected invoice; its credited total is read from the lookup.</summary>
+public sealed class CreditNoteConfirmedSubscriber : IEventSubscriber
+{
+    private readonly PaymentService _service;
+
+    /// <summary>Creates the subscriber; it lives as long as the delivery of one event.</summary>
+    public CreditNoteConfirmedSubscriber(PaymentService service)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        _service = service;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> EventTypes { get; } = [InvoicingEvents.CreditNoteConfirmed];
+
+    /// <inheritdoc />
+    public Task HandleAsync(EventEnvelope envelope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        if (!envelope.Data.TryGetProperty("correctedInvoiceId", out var id) || !id.TryGetGuid(out var invoiceId))
+        {
+            throw new InvalidOperationException("The event invoicing.credit-note.confirmed carries no correctedInvoiceId.");
+        }
+
+        return _service.HandleCreditNoteConfirmedAsync(invoiceId, cancellationToken);
     }
 }
 

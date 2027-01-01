@@ -74,10 +74,12 @@ public sealed class PaymentsModel : IModuleModel
             balance.Property(static b => b.Currency).HasMaxLength(3).IsRequired();
             balance.Property(static b => b.GrandTotal).HasPrecision(14, 2);
             balance.Property(static b => b.PaidAmount).HasPrecision(14, 2);
+            balance.Property(static b => b.CreditedTotal).HasPrecision(14, 2);
             balance.Property(static b => b.State).HasMaxLength(20).IsRequired();
 
             // The version is the concurrency token: a change made against a version that another change has moved on fails instead of overwriting it (X1).
             balance.Property(static b => b.Version).IsConcurrencyToken().ValueGeneratedNever();
+            balance.Ignore(static b => b.AmountDue);
             balance.Ignore(static b => b.Outstanding);
             balance.HasIndex(static b => new { b.TenantId, b.State, b.InvoiceId });
             balance.HasIndex(static b => new { b.TenantId, b.SellerId });

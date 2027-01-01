@@ -349,7 +349,7 @@ public sealed class PaymentService
         }
         else if (await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false) is null)
         {
-            var balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now);
+            var balance = PaymentBalance.Open(invoiceId, invoice.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, 0m, now, invoice.CreditedTotal);
             _balances.Add(balance);
             AfterBalanceChanged(new BalanceChange(balance, null, null));
         }
@@ -358,6 +358,30 @@ public sealed class PaymentService
             return;
         }
 
+        await CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Handles the confirmation of a credit note (PRD B4): the balance of the corrected invoice, if it has one, takes the invoice's credited total. It is read while the balance is held for the change, so that repeats and any order
+    /// of delivery give the same result. A credit note creates no balance and is not a payment.
+    /// </summary>
+    public async Task HandleCreditNoteConfirmedAsync(Guid invoiceId, CancellationToken cancellationToken)
+    {
+        var balance = await _balances.FindForUpdateAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+        if (balance is null)
+        {
+            return;
+        }
+
+        var invoice = await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The credited invoice {invoiceId} is not visible yet; the event is delivered again.");
+        var previous = balance.State;
+        if (!balance.Credit(invoice.CreditedTotal, Truncate(_time.GetUtcNow())))
+        {
+            return;
+        }
+
+        AfterBalanceChanged(new BalanceChange(balance, previous, null));
         await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -391,7 +415,7 @@ public sealed class PaymentService
         if (balance is null)
         {
             invoice ??= await _invoices.GetAsync(invoiceId, cancellationToken).ConfigureAwait(false) ?? throw Refuse(PaymentErrors.InvoiceNotConfirmed, "invoiceId");
-            balance = PaymentBalance.Open(invoiceId, record.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, record.Amount, now);
+            balance = PaymentBalance.Open(invoiceId, record.SellerId, invoice.DocumentNumber, invoice.Currency, invoice.GrandTotal, record.Amount, now, invoice.CreditedTotal);
             _balances.Add(balance);
         }
         else
@@ -426,10 +450,12 @@ public sealed class PaymentService
     {
         var balance = change.Balance;
         var subject = balance.InvoiceId.ToString();
-        _outbox.Publish(PaymentEvents.BalanceChanged, new BalanceChangedEventData(balance.InvoiceId, balance.State, balance.GrandTotal, balance.PaidAmount, balance.Outstanding, balance.Currency, balance.Version), subject);
-        if (IsPaid(balance.State) && !IsPaid(change.PreviousState) && change.Record is { } record)
+        _outbox.Publish(PaymentEvents.BalanceChanged, new BalanceChangedEventData(balance.InvoiceId, balance.State, balance.GrandTotal, balance.PaidAmount, balance.Outstanding, balance.Currency, balance.Version, balance.CreditedTotal), subject);
+        // A credit note can settle an invoice: no record moved the balance then, and the event names none.
+        if (IsPaid(balance.State) && !IsPaid(change.PreviousState))
         {
-            _outbox.Publish(PaymentEvents.InvoicePaid, new InvoicePaidEventData(balance.InvoiceId, balance.InvoiceNumber, balance.SellerId, balance.GrandTotal, balance.PaidAmount, balance.Currency, record.Id, record.Kind, record.PaidAt), subject);
+            var record = change.Record;
+            _outbox.Publish(PaymentEvents.InvoicePaid, new InvoicePaidEventData(balance.InvoiceId, balance.InvoiceNumber, balance.SellerId, balance.GrandTotal, balance.PaidAmount, balance.Currency, record?.Id, record?.Kind, record?.PaidAt), subject);
         }
     }
 

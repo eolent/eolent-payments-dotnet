@@ -69,5 +69,5 @@ public sealed class PaymentLookups : IPaymentLookup, IPaymentBalanceLookup
         p.Id, p.SellerId, p.InvoiceId, p.InvoiceNumber, p.Kind, p.OriginalPaymentId, p.Method, p.Channel, p.PaidAt, p.Amount, p.Currency, p.AccountingAmount, p.AccountingCurrency,
         p.LocationCode, p.RegisterCode, p.ReceiptNumber, p.RecordedAtConfirmation, p.RecordedAt);
 
-    private static PaymentBalanceInfo Info(PaymentBalance b) => new(b.InvoiceId, b.SellerId, b.InvoiceNumber, b.Currency, b.GrandTotal, b.PaidAmount, b.Outstanding, b.State, b.Version, b.UpdatedAt);
+    private static PaymentBalanceInfo Info(PaymentBalance b) => new(b.InvoiceId, b.SellerId, b.InvoiceNumber, b.Currency, b.GrandTotal, b.PaidAmount, b.Outstanding, b.State, b.Version, b.UpdatedAt) { CreditedTotal = b.CreditedTotal, AmountDue = b.AmountDue };
 }

@@ -897,6 +897,72 @@ public sealed class PaymentServiceTests
         Assert.Equal((reversal.Id, "reversal", Now.AddMinutes(2)), (paid[1].PaymentId, paid[1].Kind, paid[1].PaidAt));
     }
 
+    [Theory]
+    [Trait("requirement", "B4")]
+    [Trait("requirement", "P5")]
+    [InlineData(0, -121, "paid", 0)]
+    [InlineData(0, -21, "unpaid", 100)]
+    [InlineData(50, -21, "partlyPaid", 50)]
+    [InlineData(100, -21, "paid", 0)]
+    [InlineData(121, -21, "overpaid", 0)]
+    [InlineData(0, -130, "paid", 0)]
+    public async Task A_credit_note_changes_what_is_due_once_however_often_it_is_delivered(int paid, int credited, string state, int outstanding)
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+        if (paid != 0)
+        {
+            await PaidNowAsync(fixture, paid, invoice.Id);
+        }
+
+        var version = fixture.Balances.Rows.Single().Version;
+        var events = fixture.Outbox.Of<BalanceChangedEventData>(PaymentEvents.BalanceChanged).Count();
+        fixture.Invoices.Rows[invoice.Id] = invoice with { CreditedTotal = credited };
+
+        await fixture.Service.HandleCreditNoteConfirmedAsync(invoice.Id, CancellationToken.None);
+        await fixture.Service.HandleCreditNoteConfirmedAsync(invoice.Id, CancellationToken.None);
+
+        var balance = fixture.Balances.Rows.Single();
+        Assert.Equal((state, (decimal)outstanding, version + 1), (balance.State, balance.Outstanding, balance.Version));
+        var told = fixture.Outbox.Of<BalanceChangedEventData>(PaymentEvents.BalanceChanged).ToList();
+        Assert.Equal((events + 1, (decimal)credited), (told.Count, told[^1].CreditedTotal));
+    }
+
+    [Fact]
+    [Trait("requirement", "B4")]
+    public async Task A_credit_note_creates_no_balance_and_one_opened_later_reads_the_credited_total()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+        fixture.Invoices.Rows[invoice.Id] = invoice with { CreditedTotal = -21m };
+
+        await fixture.Service.HandleCreditNoteConfirmedAsync(invoice.Id, CancellationToken.None);
+
+        Assert.Empty(fixture.Balances.Rows);
+
+        await PaidNowAsync(fixture, 100m, invoice.Id);
+
+        var balance = fixture.Balances.Rows.Single();
+        Assert.Equal(("paid", 100m, -21m), (balance.State, balance.AmountDue, balance.CreditedTotal));
+    }
+
+    [Fact]
+    [Trait("requirement", "B4")]
+    public async Task An_invoice_credited_in_full_is_paid_and_the_event_names_no_record()
+    {
+        var fixture = new Fixture();
+        var invoice = fixture.AddInvoice(grandTotal: 121m);
+        await fixture.Service.HandleInvoiceConfirmedAsync(invoice.Id, Now, CancellationToken.None);
+        fixture.Invoices.Rows[invoice.Id] = invoice with { CreditedTotal = -121m };
+
+        await fixture.Service.HandleCreditNoteConfirmedAsync(invoice.Id, CancellationToken.None);
+
+        var paid = Assert.Single(fixture.Outbox.Of<InvoicePaidEventData>(PaymentEvents.InvoicePaid));
+        Assert.Equal(((Guid?)null, (string?)null, (DateTimeOffset?)null), (paid.PaymentId, paid.Kind, paid.PaidAt));
+        Assert.Empty(fixture.Store.Rows);
+    }
+
     private static InvoiceInfo PaidAtConfirmation(InvoiceInfo invoice, string method = "cash", bool paid = true)
         => invoice with { PaidAtConfirmation = paid, PaymentMethod = method };
 

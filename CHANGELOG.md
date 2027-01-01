@@ -4,6 +4,8 @@ Every released version of the `Eolent.Payments*` packages, newest first. While t
 
 ## Unreleased
 
+**Credit notes change what is due** (PRD B4). When a credit note is confirmed, the balance of the invoice takes its credited total: a fully credited invoice owes nothing and is `paid`, a partly credited one owes the rest, and money already paid above that shows as `overpaid`. A balance has `creditedTotal` and `amountDue`; `payments.invoice.balance-changed` carries `creditedTotal`; `payments.invoice.paid` has no `paymentId`, `kind` and `paidAt` when a credit note settled the invoice. The application adds a migration for the new column `CreditedTotal` of `payments_balance` (default 0). Balances of invoices credited before the upgrade take the credited total with the next credit note only. Needs an Invoicing whose lookup gives the credited total.
+
 ## 0.2.0-alpha.19
 
 **Upgrade note:** raise the kernel, `Eolent.Invoicing` and `Eolent.Parties` to `0.2.0-alpha.19`; **the module needs Invoicing and Parties `0.2.0-alpha.19` or later** in the `0.2` minor (the `invoicing` range of `module.json` is `>=0.2.0-alpha.19 <0.3.0`). Raise `Eolent.Payments` to `0.2.0-alpha.19` in `Directory.Packages.props`, then restore.

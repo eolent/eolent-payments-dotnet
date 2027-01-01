@@ -18,15 +18,16 @@ public static class BalanceStates
     /// <summary>More than the grand total is paid.</summary>
     public const string Overpaid = "overpaid";
 
-    /// <summary>The state for a grand total and the sum of the signed amounts of the records (PRD P5).</summary>
-    public static string For(decimal grandTotal, decimal paidAmount)
+    /// <summary>The state for what is due (the grand total plus the credited total) and the sum of the signed amounts of the records (PRD P5).</summary>
+    public static string For(decimal amountDue, decimal paidAmount)
     {
-        if (paidAmount == grandTotal)
+        // Nothing is owed and nothing was paid, also where old credit notes took off more than the invoice had.
+        if (paidAmount == amountDue || (paidAmount == 0m && amountDue < 0m))
         {
             return Paid;
         }
 
-        if (paidAmount > grandTotal)
+        if (paidAmount > amountDue)
         {
             return Overpaid;
         }
@@ -75,11 +76,17 @@ public sealed class PaymentBalance : ITenantScoped
     /// <summary>When the balance last changed, in UTC.</summary>
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>The credited total of the confirmed credit notes of the invoice, zero or negative (B4).</summary>
+    public decimal CreditedTotal { get; private set; }
+
+    /// <summary>What the invoice asks for after its credit notes.</summary>
+    public decimal AmountDue => GrandTotal + CreditedTotal;
+
     /// <summary>What is still to be paid; zero when the invoice is paid or overpaid, because the surplus is shown by <see cref="PaidAmount"/>.</summary>
-    public decimal Outstanding => Math.Max(0m, GrandTotal - PaidAmount);
+    public decimal Outstanding => Math.Max(0m, AmountDue - PaidAmount);
 
     /// <summary>Opens the balance of an invoice with its first record: version 1.</summary>
-    public static PaymentBalance Open(Guid invoiceId, Guid sellerId, string? invoiceNumber, string currency, decimal grandTotal, decimal firstAmount, DateTimeOffset now)
+    public static PaymentBalance Open(Guid invoiceId, Guid sellerId, string? invoiceNumber, string currency, decimal grandTotal, decimal firstAmount, DateTimeOffset now, decimal creditedTotal = 0m)
     {
         ArgumentException.ThrowIfNullOrEmpty(currency);
         var balance = new PaymentBalance
@@ -89,6 +96,7 @@ public sealed class PaymentBalance : ITenantScoped
             InvoiceNumber = invoiceNumber,
             Currency = currency,
             GrandTotal = grandTotal,
+            CreditedTotal = creditedTotal,
             CreatedAt = now,
         };
         balance.Change(firstAmount, now, 1);
@@ -98,10 +106,25 @@ public sealed class PaymentBalance : ITenantScoped
     /// <summary>Adds the signed amount of a new record: the sum, the state and the version move together.</summary>
     public void Apply(decimal signedAmount, DateTimeOffset now) => Change(signedAmount, now, Version + 1);
 
+    /// <summary>
+    /// Takes the credited total of the invoice (B4). A different one is a change of the balance: the state and the version move; the same one changes nothing and answers false.
+    /// </summary>
+    public bool Credit(decimal creditedTotal, DateTimeOffset now)
+    {
+        if (creditedTotal == CreditedTotal)
+        {
+            return false;
+        }
+
+        CreditedTotal = creditedTotal;
+        Change(0m, now, Version + 1);
+        return true;
+    }
+
     private void Change(decimal signedAmount, DateTimeOffset now, long version)
     {
         PaidAmount += signedAmount;
-        State = BalanceStates.For(GrandTotal, PaidAmount);
+        State = BalanceStates.For(AmountDue, PaidAmount);
         Version = version;
         UpdatedAt = now;
     }
